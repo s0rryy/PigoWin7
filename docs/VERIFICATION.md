@@ -6,12 +6,12 @@
 
 ```powershell
 $env:GOTOOLCHAIN = "local"
-go build -mod=readonly -trimpath -ldflags "-s -w" -o pig-win7-amd64.exe ./cmd/pig
+go build -mod=readonly -buildvcs=false -trimpath -ldflags "-s -w" -o pig-win7-amd64.exe ./cmd/pig
 ```
 
 - 退出码 0。`go version -m pig-win7-amd64.exe` 报告 `go1.20.14`。
 - 二进制大小：56 MB。
-- SHA-256：`58c61f2fa8e2be743410779a42f188e8d6d70235260376953c2fb5dafe5cd305`。
+- SHA-256：`e26d9fbbdb67628aecf0b3b39239e7b171b3480d02e571332a36e8f2bfc89e3a`。
 - `go build -mod=readonly ./...` 编译本树所有包。
 - `go test -mod=readonly ./... -count=1` 全部通过。
 
@@ -61,10 +61,10 @@ python -I test\win7\run_provider_config.py
 
 ## Windows 7 虚拟机
 
-最终二进制（SHA-256 `58c61f2f...`）在 Windows 7 SP1 x64 VMware guest（`6.1.7601`）中通过 PiG 的 VM 测试工具运行。
+最终二进制（SHA-256 `e26d9fbb...`）在 Windows 7 SP1 x64 VMware guest（`6.1.7601`）中通过 PiG 的 VM 测试工具运行。
 
-- 详细套件，run `20261206-162130`：60 个测试通过，0 失败。覆盖 faux 场景、全部内置工具、JSON 事件内容、重试、会话与导出、图片、提示模板、回退、CLI 命令与 RPC。报告：`docs/evidence/win7-detailed-report.json`。
-- 交互式 TUI，run `20261206-162358-tui`：ConEmu；4 步通过，0 失败，1 步按已知 Win7 SendKeys 限制跳过（`arrow-navigation`，缺少箭头字形）。报告：`docs/evidence/win7-tui-report.json`。
+- 详细套件，run `20261206-162729`：60 个测试通过，0 失败。覆盖 faux 场景、全部内置工具、JSON 事件内容、重试、会话与导出、图片、提示模板、回退、CLI 命令与 RPC。报告：`docs/evidence/win7-detailed-report.json`。
+- 交互式 TUI，run `20261206-162957-tui`：ConEmu；4 步通过，0 失败，1 步按已知 Win7 SendKeys 限制跳过（`arrow-navigation`，缺少箭头字形）。报告：`docs/evidence/win7-tui-report.json`。
 
 ## 静态分析说明
 

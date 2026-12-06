@@ -16,7 +16,7 @@ if ($version -notmatch 'go1\.20\.') {
 }
 
 $env:GOTOOLCHAIN = "local"
-& $Go build -mod=readonly -trimpath -ldflags "-s -w" -o $Out ./cmd/pig
+& $Go build -mod=readonly -buildvcs=false -trimpath -ldflags "-s -w" -o $Out ./cmd/pig
 if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }

@@ -21,7 +21,7 @@ PiGo-Win7 是面向 Windows 7 SP1 x64 的 Go 代码库，源自 [PiGo](https://g
 
 ```powershell
 $env:GOTOOLCHAIN = "local"
-go build -mod=readonly -trimpath -ldflags "-s -w" -o pig-win7-amd64.exe ./cmd/pig
+go build -mod=readonly -buildvcs=false -trimpath -ldflags "-s -w" -o pig-win7-amd64.exe ./cmd/pig
 ```
 
 也可以使用脚本，它会先检查工具链版本：
