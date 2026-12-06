@@ -12,7 +12,7 @@
 
 ## W2 供应层只保留 OpenAI 与 Anthropic
 
-**差异。** 只保留 `anthropic-messages`、`openai-completions`、`openai-responses` 三个公共接口。Google、Azure、Mistral、GitHub Copilot、Amazon Bedrock、Cloudflare、OpenAI Codex 的供应实现、模型数据、OAuth 流程与 AWS 依赖都已删除。llama.cpp 内置扩展也已删除。
+**差异。** 只保留两个通用 provider 接口：OpenAI（默认 Chat Completions）与 Anthropic（Messages）。Google、Azure、Mistral、GitHub Copilot、Amazon Bedrock、Cloudflare、OpenAI Codex 的供应实现、模型数据、OAuth 流程与 AWS 依赖都已删除。llama.cpp 内置扩展也已删除。
 
 **原因。** 产品范围限定为 OpenAI 与 Anthropic 的公共接口。`test-faux` 只在测试环境变量下存在。Radius 网关仍可被显式 `models.json` 配置为 inert 机制，但不是内置供应预设。
 
@@ -20,7 +20,7 @@
 
 ## W3 不内置模型目录
 
-**差异。** 本构建不预设任何模型。模型 ID 由用户直接指定，例如 `openai/gpt-4o`、`openai-responses/gpt-5`、`anthropic/claude-sonnet-4-5`。没有匹配目录时，模型使用接口默认值：128K 上下文、16K 最大输出、纯文本输入、支持工具调用、无推理能力、费用为零。模型 ID 原样发送给 API。
+**差异。** 本构建不预设任何模型。模型 ID 由用户直接指定，例如 `gpt-4o`、`claude-sonnet-4-5`；`--provider` 选择接口，未指定时按已配置的唯一接口或默认 OpenAI。没有匹配目录时，模型使用接口默认值：128K 上下文、16K 最大输出、纯文本输入、支持工具调用、无推理能力、费用为零。模型 ID 原样发送给 API；原始模型 ID 不含 `/`，带 `/` 且前缀不是 `openai`/`anthropic` 时按未知模型报错。
 
 `--list-models` 只列出 `models.json` 或扩展注册的模型；直接指定的模型 ID 不需要出现在列表中。
 

@@ -11,7 +11,7 @@ go build -mod=readonly -buildvcs=false -trimpath -ldflags "-s -w" -o pig-win7-am
 
 - 退出码 0。`go version -m pig-win7-amd64.exe` 报告 `go1.20.14`。
 - 二进制大小：56 MB。
-- SHA-256：`e26d9fbbdb67628aecf0b3b39239e7b171b3480d02e571332a36e8f2bfc89e3a`。
+- SHA-256：`355f6a2a0c4b3a7cfe64b493232a9c5d3bc67cf379ddf4e5044239f3d32d0a62`。
 - `go build -mod=readonly ./...` 编译本树所有包。
 - `go test -mod=readonly ./... -count=1` 全部通过。
 
@@ -22,7 +22,7 @@ go test -mod=readonly ./...
 ```
 
 - `ai`：供应面契约（只有两个 provider、三个接口、无内置目录、无内置 OAuth）、目录记录身份函数、Anthropic 文本与工具流、OpenAI completions 文本与工具流、OpenAI Responses 流。
-- `internal/codingagent`：`--model openai/<id>`、`openai-completions/<id>`、`openai-responses/<id>`、`anthropic/<id>`、`anthropic-messages/<id>` 的接口模型解析，以及 thinking 后缀与 `--thinking`。
+- `internal/codingagent`：`--provider openai|anthropic` 配合原始模型 ID、可选的 `openai/<id>`/`anthropic/<id>` 前缀、未指定 provider 时的接口选择，以及 thinking 后缀与 `--thinking`。
 - `internal/gcpolicy`：Go 1.20 指标选择、错误类型保护、目标下限计算、GOGC 让行。
 - `internal/gosdkbundle`：嵌入的 Go SDK bundle 包含源码导入的所有内部包，`go.mod` 无 replace 或 shim 依赖，staging hash 与打包内容一致。
 - `internal/wintoken`：`CurrentUser` 与 `OpenProcessToken` 路径返回同一用户 SID（Windows 7 回退路径）。
@@ -49,22 +49,22 @@ python -I test\win7\run_provider_config.py
 
 结果：全部通过。轨迹检查 12/12 通过，包括 15 个事件（文本）、28 个事件（工具循环，三个用例）与 24 个事件（连接关闭重试）的精确序列，以及工具 `exit_code`/`isError` 与 partialResult 内容。
 
-`run_provider_config.py` 在本地启动 SSE 服务，`models.json` 只写 OpenAI/Anthropic 的 provider 连接信息，不列模型，验证五个入口：
+`run_provider_config.py` 在本地启动 SSE 服务，`models.json` 只写 OpenAI/Anthropic 的 provider 连接信息，不列模型，验证：
 
-- `openai/<id>` 默认 Chat Completions；
-- `openai-completions/<id>`；
-- `openai-responses/<id>`；
-- `anthropic/<id>`；
-- `anthropic-messages/<id>`。
+- `--provider openai --model <原始 ID>`；
+- `--provider anthropic --model <原始 ID>`；
+- 两个接口都配置且未指定 provider 时默认 OpenAI；
+- 只配置 Anthropic 且未指定 provider 时选择 Anthropic；
+- 可选的 `openai/<id>` / `anthropic/<id>` 前缀。
 
-结果：5/5 通过。
+结果：6/6 通过。
 
 ## Windows 7 虚拟机
 
-最终二进制（SHA-256 `e26d9fbb...`）在 Windows 7 SP1 x64 VMware guest（`6.1.7601`）中通过 PiG 的 VM 测试工具运行。
+最终二进制（SHA-256 `355f6a2a...`）在 Windows 7 SP1 x64 VMware guest（`6.1.7601`）中通过 PiG 的 VM 测试工具运行。
 
-- 详细套件，run `20261206-162729`：60 个测试通过，0 失败。覆盖 faux 场景、全部内置工具、JSON 事件内容、重试、会话与导出、图片、提示模板、回退、CLI 命令与 RPC。报告：`docs/evidence/win7-detailed-report.json`。
-- 交互式 TUI，run `20261206-162957-tui`：ConEmu；4 步通过，0 失败，1 步按已知 Win7 SendKeys 限制跳过（`arrow-navigation`，缺少箭头字形）。报告：`docs/evidence/win7-tui-report.json`。
+- 详细套件，run `20261206-163857`：60 个测试通过，0 失败。覆盖 faux 场景、全部内置工具、JSON 事件内容、重试、会话与导出、图片、提示模板、回退、CLI 命令与 RPC。报告：`docs/evidence/win7-detailed-report.json`。
+- 交互式 TUI，run `20261206-164125-tui`：ConEmu；4 步通过，0 失败，1 步按已知 Win7 SendKeys 限制跳过（`arrow-navigation`，缺少箭头字形）。报告：`docs/evidence/win7-tui-report.json`。
 
 ## 静态分析说明
 

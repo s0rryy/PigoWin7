@@ -28,7 +28,7 @@ func ProviderLoginHelp() string {
 	if !pigstrip.Has(pigstrip.ListCommands, "/login") {
 		help = append(help, "Use /login to log in to a provider with an API key.")
 	}
-	help = append(help, "Then select a model with --model openai/<model-id>, openai-responses/<model-id>, or anthropic/<model-id>.")
+	help = append(help, "Then use --provider openai|anthropic --model <model-id>.")
 	return strings.Join(help, " ")
 }
 

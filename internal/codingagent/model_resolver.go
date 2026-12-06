@@ -48,49 +48,38 @@ func buildFallbackModel(providerModels []RuntimeModel, modelID string) *RuntimeM
 // ResolveCliModel resolves explicit provider/model selections against all catalog models, not only available models. It parses a thinking suffix without applying it to a Session.
 // inlineApiKey is --api-key supplied for the selected provider.
 
-// resolveInterfaceCLIModel resolves --model for one of the public interface
-// providers when no catalog or models.json model matches. The model id is
-// passed to the API unchanged, and the interface defaults supply the rest.
-// The provider, or an API-name prefix (openai-completions, openai-responses,
-// anthropic-messages), names the interface.
-func resolveInterfaceCLIModel(cliProvider, cliModel, cliThinking string) (ResolveCliModelResult, bool) {
-	requested := strings.TrimSpace(cliProvider)
+// resolveInterfaceCLIModel resolves --model for one of the two generic
+// interfaces when no catalog or models.json model matches. The model id is
+// passed to the API unchanged. --provider selects the interface; without it,
+// an explicit openai/ or anthropic/ prefix selects it, otherwise the one
+// configured interface wins, and OpenAI is the default.
+func resolveInterfaceCLIModel(cliProvider, cliModel, cliThinking string, runtime ModelResolverRuntime) (ResolveCliModelResult, bool) {
+	requested := jsstring.ToLower(strings.TrimSpace(cliProvider))
 	modelText := strings.TrimSpace(cliModel)
-	provider := ""
-	api := ai.API("")
-	explicitAPI := false
-	if requested != "" {
-		provider = jsstring.ToLower(requested)
-		if p, a, explicit, ok := ai.ParseInterfaceSpec(requested); ok {
-			provider, api, explicitAPI = p, a, explicit
+	provider := requested
+	if provider != "" && !ai.IsInterfaceProvider(provider) {
+		return ResolveCliModelResult{}, false
+	}
+	if provider != "" {
+		if prefix, rest, ok := strings.Cut(modelText, "/"); ok && jsstring.ToLower(prefix) == provider {
+			modelText = rest
 		}
-		if prefix, rest, ok := strings.Cut(modelText, "/"); ok {
-			if p, a, explicit, ok := ai.ParseInterfaceSpec(prefix); ok && p == provider {
-				modelText = rest
-				if explicit {
-					api, explicitAPI = a, true
-				}
-			} else if jsstring.ToLower(prefix) == provider {
-				modelText = rest
-			}
-		}
-	} else {
-		prefix, rest, ok := strings.Cut(modelText, "/")
-		if !ok {
+	} else if prefix, rest, ok := strings.Cut(modelText, "/"); ok {
+		candidate := jsstring.ToLower(prefix)
+		if !ai.IsInterfaceProvider(candidate) {
+			// A slash names the provider/model form; a raw OpenAI or
+			// Anthropic model id does not contain one.
 			return ResolveCliModelResult{}, false
 		}
-		p, a, explicit, ok := ai.ParseInterfaceSpec(prefix)
-		if !ok {
-			return ResolveCliModelResult{}, false
-		}
-		provider, api, explicitAPI, modelText = p, a, explicit, rest
+		provider, modelText = candidate, rest
+	}
+	if provider == "" {
+		provider = defaultInterfaceProvider(runtime)
 	}
 	if !ai.IsInterfaceProvider(provider) || modelText == "" {
 		return ResolveCliModelResult{}, false
 	}
-	if !explicitAPI {
-		api, _, _ = ai.InterfaceAPI(provider)
-	}
+	api, _, _ := ai.InterfaceAPI(provider)
 	thinking := ai.ThinkingLevel(cliThinking)
 	if cliThinking == "" {
 		if base, level, ok := splitThinkingSuffix(modelText); ok {
@@ -111,6 +100,15 @@ func resolveInterfaceCLIModel(cliProvider, cliModel, cliThinking string) (Resolv
 	}, true
 }
 
+// defaultInterfaceProvider picks the generic interface for a raw model id:
+// the only configured interface, or OpenAI when both or neither are configured.
+func defaultInterfaceProvider(runtime ModelResolverRuntime) string {
+	if runtime != nil && runtime.HasConfiguredAuth("anthropic") && !runtime.HasConfiguredAuth("openai") {
+		return "anthropic"
+	}
+	return "openai"
+}
+
 func ResolveCliModel(cliProvider, cliModel, cliThinking string, inlineApiKey bool, runtime ModelResolverRuntime) ResolveCliModelResult {
 	if cliModel == "" {
 		return ResolveCliModelResult{}
@@ -119,10 +117,10 @@ func ResolveCliModel(cliProvider, cliModel, cliThinking string, inlineApiKey boo
 	// This allows "--api-key" to be used for first-time setup.
 	models := runtime.GetModels("")
 	if len(models) == 0 {
-		if result, ok := resolveInterfaceCLIModel(cliProvider, cliModel, cliThinking); ok {
+		if result, ok := resolveInterfaceCLIModel(cliProvider, cliModel, cliThinking, runtime); ok {
 			return result
 		}
-		return ResolveCliModelResult{Error: "No models listed. Use --model openai/<model-id>, openai-responses/<model-id>, or anthropic/<model-id>."}
+		return ResolveCliModelResult{Error: "No models listed. Use --provider openai|anthropic --model <model-id>."}
 	}
 	provider := ""
 	if cliProvider != "" {
@@ -133,7 +131,7 @@ func ResolveCliModel(cliProvider, cliModel, cliThinking string, inlineApiKey boo
 			}
 		}
 		if provider == "" {
-			if result, ok := resolveInterfaceCLIModel(cliProvider, cliModel, cliThinking); ok {
+			if result, ok := resolveInterfaceCLIModel(cliProvider, cliModel, cliThinking, runtime); ok {
 				return result
 			}
 			if err := strippedCliModelError(cliProvider, cliModel); err != nil {
@@ -170,7 +168,7 @@ func ResolveCliModel(cliProvider, cliModel, cliThinking string, inlineApiKey boo
 
 	target := result.Target
 	if target == nil {
-		if result, ok := resolveInterfaceCLIModel(cliProvider, cliModel, cliThinking); ok {
+		if result, ok := resolveInterfaceCLIModel(cliProvider, cliModel, cliThinking, runtime); ok {
 			return result
 		}
 		if err := strippedCliModelError(cliProvider, cliModel); err != nil {

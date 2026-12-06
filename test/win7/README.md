@@ -14,7 +14,7 @@
 
 - `run_cases.py`：52 个行为用例，覆盖 faux 流式文本、工具循环、全部内置工具、JSON 事件、自动重试、会话与导出、RPC、图片、提示模板、模型回退与 CLI 错误。另做三个工具文件断言和会话文件/导出检查。
 - `verify_trajectory.py`：读取 `run_cases.py` 的日志，核对 JSON 事件序列、工具 `exit_code`/`isError` 与 partialResult 内容。文本轨迹 15 个事件，工具循环 28 个事件，连接关闭重试 24 个事件。
-- `run_provider_config.py`：在本地启动 SSE 服务，只给 `models.json` 写 OpenAI/Anthropic 的 provider 连接信息，不列模型；分别验证 `openai-completions`、`openai-responses`、`anthropic-messages` 与两个 provider 的默认 API。
+- `run_provider_config.py`：在本地启动 SSE 服务，只给 `models.json` 写 OpenAI/Anthropic 的 provider 连接信息，不列模型；验证 `--provider` 配合原始模型 ID、未指定 provider 时的接口选择，以及可选的前缀写法。
 
 ## 运行
 

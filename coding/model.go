@@ -50,8 +50,16 @@ func buildModel(spec string, svcs *AgentSessionServices, apiKey string) (*ai.Mod
 	}
 	parts := strings.SplitN(spec, "/", 2)
 	if len(parts) == 1 {
-		// No provider prefix: assume openai for back-compat.
-		parts = []string{"openai", parts[0]}
+		// No provider prefix: the only configured interface, else OpenAI for
+		// back-compat, matching CLI model resolution.
+		provider := "openai"
+		if svcs != nil {
+			registry := svcs.Registry().ModelRegistry
+			if registry.HasConfiguredAuth("anthropic") && !registry.HasConfiguredAuth("openai") {
+				provider = "anthropic"
+			}
+		}
+		parts = []string{provider, parts[0]}
 	}
 	providerID := parts[0]
 	modelID := parts[1]

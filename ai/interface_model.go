@@ -63,21 +63,15 @@ func IsInterfaceProvider(providerID string) bool {
 	return ok
 }
 
-// ParseInterfaceSpec maps a provider or API spec prefix to its provider and
-// API. explicitAPI is true for the API-name prefixes (openai-completions,
-// openai-responses, anthropic-messages), which override a provider default.
+// ParseInterfaceSpec maps a provider spec prefix to its provider and default
+// API. This build has two generic interfaces: OpenAI (Chat Completions) and
+// Anthropic (Messages). The model id is not part of the spec prefix.
 func ParseInterfaceSpec(prefix string) (providerID string, api API, explicitAPI bool, ok bool) {
 	switch strings.ToLower(strings.TrimSpace(prefix)) {
 	case "openai":
 		return "openai", APIOpenAICompletions, false, true
-	case "openai-completions":
-		return "openai", APIOpenAICompletions, true, true
-	case "openai-responses":
-		return "openai", APIOpenAIResponses, true, true
 	case "anthropic":
 		return "anthropic", APIAnthropicMessages, false, true
-	case "anthropic-messages":
-		return "anthropic", APIAnthropicMessages, true, true
 	}
 	return "", "", false, false
 }

@@ -6,11 +6,10 @@ PiGo-Win7 是面向 Windows 7 SP1 x64 的 Go 代码库，源自 [PiGo](https://g
 
 - 目标平台：`windows/amd64`、Windows 7 SP1 x64。
 - 工具链：Go 1.20.14。它是最后一个可以在 Windows 7 上运行的 Go 版本。
-- 模型供应层只保留三个公共接口：
-  - `anthropic-messages`
-  - `openai-completions`
-  - `openai-responses`
-- 不内置任何模型目录。模型 ID 直接按 OpenAI/Anthropic 接口规定的名称传给 API，例如 `openai/gpt-4o`、`openai-responses/gpt-5`、`anthropic/claude-sonnet-4-5`。
+- 模型供应层只保留两个通用接口：
+  - OpenAI（默认 Chat Completions）
+  - Anthropic（Messages）
+- 不内置任何模型目录。`--provider` 选择通用接口，`--model` 接受接口规定的原始模型 ID，例如 `gpt-4o`、`claude-sonnet-4-5`；ID 原样发送给 API。
 - 不包含 OAuth 登录流程。登录只使用 API key。
 - `test-faux` 仅在 `PIG_TEST_FAUX=1` 时作为测试供应器存在。
 - 源码只包含 `cmd/pig` 在 `windows/amd64` 上实际编译的文件，没有其他操作系统或架构的适配代码。
@@ -41,22 +40,21 @@ $env:OPENAI_API_KEY = "..."
 $env:ANTHROPIC_API_KEY = "..."
 ```
 
-然后直接指定接口和模型 ID：
+然后选择通用接口并指定原始模型 ID：
 
 ```powershell
-.\pig-win7-amd64.exe -p --model openai/gpt-4o "用一句话介绍 Go"
-.\pig-win7-amd64.exe -p --model openai-responses/gpt-5 "用一句话介绍 Go"
-.\pig-win7-amd64.exe -p --model anthropic/claude-sonnet-4-5 "用一句话介绍 Go"
+.\pig-win7-amd64.exe -p --provider openai --model gpt-4o "用一句话介绍 Go"
+.\pig-win7-amd64.exe -p --provider anthropic --model claude-sonnet-4-5 "用一句话介绍 Go"
 ```
 
 规则：
 
-- `openai/<id>` 默认使用 `openai-completions`。
-- `openai-completions/<id>` 显式选择 Chat Completions。
-- `openai-responses/<id>` 显式选择 Responses。
-- `anthropic/<id>` 和 `anthropic-messages/<id>` 使用 Anthropic Messages。
-
-`--provider openai --model <id>` 与 `--model openai/<id>` 等价。没有 provider 前缀的裸模型 ID 无法判断供应商，会返回错误。
+- `--provider openai` 使用 OpenAI 通用接口（Chat Completions）。
+- `--provider anthropic` 使用 Anthropic Messages。
+- `--model` 是接口规定的原始模型 ID，不需要 `openai/` 或 `anthropic/` 前缀。
+- `--model openai/<id>` / `anthropic/<id>` 仍作为可选的显式写法保留。
+- 原始模型 ID 不含 `/`；带 `/` 且前缀不是 `openai`/`anthropic` 时按未知模型处理并报错。
+- 省略 `--provider` 时，若只配置了一个接口的 API key 或 provider 连接，就使用它；否则默认 OpenAI。
 
 模型 ID 会原样发送到 API，因此可以使用 OpenAI/Anthropic 当前提供的任意模型。没有内置目录时，`--list-models` 只列出 `models.json` 或扩展注册的模型；这不影响直接指定模型 ID。
 
@@ -67,8 +65,7 @@ $env:ANTHROPIC_API_KEY = "..."
   "providers": {
     "openai": {
       "baseUrl": "https://api.openai.com/v1",
-      "apiKey": "$OPENAI_API_KEY",
-      "api": "openai-completions"
+      "apiKey": "$OPENAI_API_KEY"
     },
     "anthropic": {
       "baseUrl": "https://api.anthropic.com",
@@ -78,7 +75,7 @@ $env:ANTHROPIC_API_KEY = "..."
 }
 ```
 
-`apiKey` 支持 `$NAME` 环境变量和 `!command` 两种写法。选择 Responses 请在命令行使用 `openai-responses/<id>` 前缀；provider 级 `api` 只用于 `models.json` 中列出或扩展注册的模型。
+`apiKey` 支持 `$NAME` 环境变量和 `!command` 两种写法。provider 级 `api` 只用于 `models.json` 中显式列出的模型或扩展注册的模型；通用接口默认使用 Chat Completions。
 
 ## 测试
 
@@ -96,7 +93,7 @@ python -I test\win7\run_cases.py
 python -I test\win7\verify_trajectory.py test\win7\runs\<时间戳>
 ```
 
-供应接口测试不依赖外部网络。它在本地启动 SSE 服务，通过 `models.json` 只配置 provider 连接，然后分别验证三个公共接口：
+供应接口测试不依赖外部网络。它在本地启动 SSE 服务，通过 `models.json` 只配置 provider 连接，然后验证两个通用接口与原始模型 ID：
 
 ```powershell
 python -I test\win7\run_provider_config.py

@@ -24,14 +24,11 @@ Go 1.20 是最后一个能在 Windows 7 上运行的 Go 版本。PiGo 的源码�
 
 ## 模型供应层
 
-- 只实现三个公共接口：`anthropic-messages`、`openai-completions`、`openai-responses`。
+- 只实现两个通用 provider 接口：OpenAI（默认 Chat Completions）与 Anthropic（Messages）。
 - 不内置任何模型目录。`GeneratedModels`、`GeneratedClassifierModels`、`GeneratedImageModels` 都是空切片；压缩模型记录也已删除。
-- 模型 ID 由用户直接提供，并原样发送给 API。`ResolveCliModel` 与 `BuildModel` 在目录中没有匹配项时，为 OpenAI/Anthropic 合成带保守默认值的模型：128K 上下文、16K 最大输出、纯文本输入、支持工具调用。
-- 接口前缀决定 API：
-  - `openai/<id>` 默认 `openai-completions`；
-  - `openai-completions/<id>` 与 `openai-responses/<id>` 显式选择 API；
-  - `anthropic/<id>` 与 `anthropic-messages/<id>` 使用 Anthropic Messages。
-- `models.json` 只需要 provider 连接信息（`baseUrl`、`apiKey`、请求头），不需要列出模型。provider 级 `api` 只作用于 `models.json` 列出或扩展注册的模型；命令行选择 Responses 使用 `openai-responses/<id>` 前缀。
+- 模型 ID 由用户原样提供，例如 `gpt-4o`、`claude-sonnet-4-5`。`ResolveCliModel` 与 `BuildModel` 在目录中没有匹配项时，为两个接口合成带保守默认值的模型：128K 上下文、16K 最大输出、纯文本输入、支持工具调用。
+- `--provider openai|anthropic` 选择接口。省略时，若只配置了一个接口的 API key 或 provider 连接，就使用它；否则默认 OpenAI。`openai/<id>` / `anthropic/<id>` 前缀仍可作为显式写法。
+- `models.json` 只需要 provider 连接信息（`baseUrl`、`apiKey`、请求头），不需要列出模型。provider 级 `api` 只作用于显式列出的模型或扩展注册的模型。
 - 登录只使用 API key。内置 OAuth provider 注册已清空，登录选项只包含 API key，不再出现浏览器/设备码 OAuth 流程。通用的 OAuth 注册 API 仍保留在扩展接口中，但本构建的登录入口不会展示 OAuth。
 - 删除了 Google、Azure、Mistral、GitHub Copilot、Amazon Bedrock、Cloudflare、OpenAI Codex 的供应实现、模型数据与 AWS 依赖。llama.cpp 内置扩展也已删除。
 - 测试供应器 `test-faux` 仅在 `PIG_TEST_FAUX=1` 时注册。

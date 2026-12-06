@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Checks the interface-only provider layer.
+"""Checks the two generic provider interfaces with raw model IDs.
 
-This build presets no models and needs no per-model configuration. The test
-writes only a provider connection (baseUrl and apiKey) for OpenAI and
-Anthropic, points it at a local SSE server, and runs one request per public
-interface: openai-completions, openai-responses and anthropic-messages.
+This build presets no models. --provider selects the OpenAI or Anthropic
+interface and --model is the model id the API defines, passed through
+unchanged. Without --provider, the only configured interface wins, and OpenAI
+is the default. The test writes only provider connection entries in models.json
+and answers the requests with a local SSE server.
 """
 
 import json
@@ -37,14 +38,6 @@ class Handler(BaseHTTPRequestHandler):
                 'data: {"id":"c1","object":"chat.completion.chunk","model":"stub","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}\n\n'
                 "data: [DONE]\n\n"
             ).encode()
-        elif self.path.endswith("/responses"):
-            body = (
-                'event: response.created\ndata: {"type":"response.created","response":{"id":"resp_1","model":"stub","status":"in_progress"}}\n\n'
-                'event: response.output_item.added\ndata: {"type":"response.output_item.added","output_index":0,"item":{"id":"item_1","type":"message","role":"assistant","status":"in_progress","content":[]}}\n\n'
-                'event: response.content_part.added\ndata: {"type":"response.content_part.added","item_id":"item_1","output_index":0,"content_index":0,"part":{"type":"output_text","text":""}}\n\n'
-                'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","item_id":"item_1","output_index":0,"content_index":0,"delta":"openai-responses-ok"}\n\n'
-                'event: response.completed\ndata: {"type":"response.completed","response":{"id":"resp_1","model":"stub","status":"completed","usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}\n\n'
-            ).encode()
         else:
             body = (
                 'event: message_start\ndata: {"type":"message_start","message":{"id":"m1","model":"stub","usage":{"input_tokens":1}}}\n\n'
@@ -62,6 +55,16 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.flush()
 
 
+def write_models(agent, port, providers):
+    configs = {}
+    for provider in providers:
+        if provider == "openai":
+            configs["openai"] = {"baseUrl": f"http://127.0.0.1:{port}/v1", "apiKey": "k"}
+        else:
+            configs["anthropic"] = {"baseUrl": f"http://127.0.0.1:{port}", "apiKey": "k"}
+    (agent / "models.json").write_text(json.dumps({"providers": configs}), encoding="utf-8")
+
+
 def main():
     binary = Path(os.environ.get("PIG_BIN", str(ROOT / "pig-win7-test.exe"))).resolve()
     if not binary.exists():
@@ -73,41 +76,38 @@ def main():
     thread.start()
     port = server.server_address[1]
     work = Path(tempfile.mkdtemp(prefix="pig-provider-config-"))
-    agent = work / "agent"
-    home = work / "home"
-    agent.mkdir()
-    home.mkdir()
-    # No models entries: only the provider connection.
-    (agent / "models.json").write_text(json.dumps({
-        "providers": {
-            "openai": {"baseUrl": f"http://127.0.0.1:{port}/v1", "apiKey": "k"},
-            "anthropic": {"baseUrl": f"http://127.0.0.1:{port}", "apiKey": "k"},
-        }
-    }), encoding="utf-8")
 
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("PIG_", "PI_"))}
-    env.update({
-        "PIG_QUIET_STARTUP": "1",
-        "PIG_OFFLINE": "1",
-        "PIG_CODING_AGENT_DIR": str(agent),
-        "PI_CODING_AGENT_DIR": str(agent),
-        "PIG_HOME": str(home),
-        "PI_HOME": str(home),
-        "HOME": str(home),
-    })
+    envs = {}
+    for name, providers in (("both", ("openai", "anthropic")), ("anthropic", ("anthropic",))):
+        agent, home = work / f"{name}-agent", work / f"{name}-home"
+        agent.mkdir()
+        home.mkdir()
+        write_models(agent, port, providers)
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("PIG_", "PI_"))}
+        env.update({
+            "PIG_QUIET_STARTUP": "1",
+            "PIG_OFFLINE": "1",
+            "PIG_CODING_AGENT_DIR": str(agent),
+            "PI_CODING_AGENT_DIR": str(agent),
+            "PIG_HOME": str(home),
+            "PI_HOME": str(home),
+            "HOME": str(home),
+        })
+        envs[name] = env
 
     failures = 0
     cases = [
-        ("openai-default", "openai/stub", b"openai-completions-ok"),
-        ("openai-completions", "openai-completions/stub", b"openai-completions-ok"),
-        ("openai-responses", "openai-responses/stub", b"openai-responses-ok"),
-        ("anthropic-messages", "anthropic-messages/stub", b"anthropic-messages-ok"),
-        ("anthropic-default", "anthropic/stub", b"anthropic-messages-ok"),
+        ("provider-openai-raw", "both", ["--provider", "openai", "--model", "stub"], b"openai-completions-ok"),
+        ("provider-anthropic-raw", "both", ["--provider", "anthropic", "--model", "stub"], b"anthropic-messages-ok"),
+        ("raw-defaults-openai", "both", ["--model", "stub"], b"openai-completions-ok"),
+        ("raw-picks-the-only-configured-interface", "anthropic", ["--model", "stub"], b"anthropic-messages-ok"),
+        ("optional-openai-prefix", "both", ["--model", "openai/stub"], b"openai-completions-ok"),
+        ("optional-anthropic-prefix", "both", ["--model", "anthropic/stub"], b"anthropic-messages-ok"),
     ]
-    for name, model, needle in cases:
+    for name, env_name, args, needle in cases:
         result = subprocess.run(
-            [str(binary), "--no-stdin", "--no-extensions", "--model", model, "--print", "hi"],
-            env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60,
+            [str(binary), "--no-stdin", "--no-extensions", *args, "--print", "hi"],
+            env=envs[env_name], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60,
         )
         output = result.stdout + result.stderr
         if result.returncode != 0 or needle not in output or b"panic:" in output:
