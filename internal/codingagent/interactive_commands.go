@@ -1195,21 +1195,10 @@ func (m *InteractiveMode) buildSlashContext(ctx context.Context) *SlashContext {
 				m.opts.Settings = m.opts.SettingsManager.Get()
 			}
 		},
-		AgentDir:               m.opts.AgentDir,
-		ProbeClipboardRead:     m.probeClipboardRead,
-		ProbeImageFallback:     m.probeImageFallback,
-		ProbeCancellableLoader: m.probeCancellableLoader,
-		ProbeSelectList:        m.probeSelectList,
-		ProbeOAuthShared:       m.probeOAuthShared,
-		ProbeOAuthCallbackPage: m.probeOAuthCallbackPage,
-		ProbeCopilotHeaders:    m.probeCopilotHeaders,
-		ProbeOAuthCopilot:      m.probeOAuthCopilot,
-		ProbeOAuthCopilotEnv:   m.probeOAuthCopilotEnv,
-		ProbeOAuthAnthropic:    m.probeOAuthAnthropic,
-		ProbeOAuthCodex:        m.probeOAuthCodex,
-		LoginProviders:         func() []tui.OAuthProvider { return m.getLoginProviderOptions() },
-		LogoutProviders:        m.getLogoutProviderOptions,
-		SelectAuthMethod:       m.showLoginAuthTypeSelector,
+		AgentDir:         m.opts.AgentDir,
+		LoginProviders:   func() []tui.OAuthProvider { return m.getLoginProviderOptions() },
+		LogoutProviders:  m.getLogoutProviderOptions,
+		SelectAuthMethod: m.showLoginAuthTypeSelector,
 		SelectAuthProvider: func(mode string, providers []tui.OAuthProvider, initialSearch string) (tui.OAuthProvider, bool) {
 			var chosen tui.OAuthProvider
 			sel := tui.NewOAuthSelectorComponentAnimated(mode, providers, func(providerID, authType string) {

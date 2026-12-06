@@ -1,7 +1,6 @@
 package ai
 
 import (
-	"encoding/json"
 	"reflect"
 	"sort"
 	"testing"
@@ -60,22 +59,10 @@ func TestProviderSurface(t *testing.T) {
 }
 
 // TestCatalogRecordIdentity checks the no-preset record path: a record is JSON
-// and is returned unchanged, while a derived identity rewrites only id and name.
+// and is returned unchanged.
 func TestCatalogRecordIdentity(t *testing.T) {
 	record := `{"id":"base","name":"Base","extra":{"id":"keep"}}`
 	if got := ResolveCatalogRecord(record); got != record {
 		t.Fatalf("ResolveCatalogRecord changed %q to %q", record, got)
-	}
-	derived := deriveCatalogRecord(record, "variant", "Variant")
-	var object map[string]any
-	if err := json.Unmarshal([]byte(derived), &object); err != nil {
-		t.Fatalf("derived record is not JSON: %v", err)
-	}
-	if object["id"] != "variant" || object["name"] != "Variant" {
-		t.Fatalf("derived record = %s", derived)
-	}
-	extra, _ := object["extra"].(map[string]any)
-	if extra["id"] != "keep" {
-		t.Fatalf("derived record changed a nested member: %s", derived)
 	}
 }

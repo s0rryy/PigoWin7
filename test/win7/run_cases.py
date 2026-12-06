@@ -55,21 +55,21 @@ def main() -> int:
     work = Path(tempfile.mkdtemp(prefix="pigwin7-"))
 
     tools = work / "tools"
-    shutil.copytree(ROOT / "testdata/win7/tools", tools)
+    shutil.copytree(ROOT / "test/win7/testdata/tools", tools)
     tools_space = work / "tools with space"
-    shutil.copytree(ROOT / "testdata/win7/tools", tools_space)
+    shutil.copytree(ROOT / "test/win7/testdata/tools", tools_space)
     cli = work / "cli"
-    shutil.copytree(ROOT / "testdata/win7/cli", cli / "testdata")
+    shutil.copytree(ROOT / "test/win7/testdata/cli", cli / "testdata")
     clipboard = work / "clipboard"
-    shutil.copytree(ROOT / "testdata/win7/clipboard", clipboard / "testdata")
+    shutil.copytree(ROOT / "test/win7/testdata/clipboard", clipboard / "testdata")
     slash = work / "slash"
-    shutil.copytree(ROOT / "testdata/win7/yaml-prompts", slash / "testdata/yaml-prompts")
+    shutil.copytree(ROOT / "test/win7/testdata/yaml-prompts", slash / "testdata/yaml-prompts")
     retry_agent = work / "retry" / "retry-pig-agent"
-    shutil.copytree(ROOT / "testdata/win7/retry-pig-agent", retry_agent)
+    shutil.copytree(ROOT / "test/win7/testdata/retry-pig-agent", retry_agent)
 
     def fallback_fixture(name):
         dest = work / name / "model-fallback"
-        shutil.copytree(ROOT / "testdata/win7/model-fallback", dest)
+        shutil.copytree(ROOT / "test/win7/testdata/model-fallback", dest)
         cwd = (dest / "cwd").resolve()
         for session in (cwd / "sessions").glob("*.jsonl"):
             lines = session.read_text(encoding="utf-8").split("\n")
@@ -200,8 +200,8 @@ def main() -> int:
     add("cli-no-auth", ["--model", "openai/gpt-4o", "-p", "--no-stdin", "--offline", "hi"], ROOT, work / "agent-cli", work / "home-cli",
         exit=None, forbidden=[b"panic:"])
 
-    rpc01 = (ROOT / "testdata/win7/rpc/rpc01.jsonl").read_bytes()
-    rpc03 = (ROOT / "testdata/win7/rpc/rpc03.jsonl").read_bytes()
+    rpc01 = (ROOT / "test/win7/testdata/rpc/rpc01.jsonl").read_bytes()
+    rpc03 = (ROOT / "test/win7/testdata/rpc/rpc03.jsonl").read_bytes()
     add("rpc01", ["--mode", "rpc", "--offline", "--no-extensions", "--session-dir", str(work / "sessions-rpc01")],
         ROOT, work / "agent-rpc01", work / "home-rpc01", contains=[b'"command":"parse"', b'"command":"hello"'], stdin=rpc01)
     add("rpc03", ["--mode", "rpc", "--offline", "--no-extensions", "--model", "test-faux/faux-1", "--session-dir", str(work / "sessions-rpc03")],

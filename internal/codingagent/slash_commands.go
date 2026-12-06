@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"github.com/MichaelKinsy/PiG/internal/stdlib/cmp"
 	"github.com/MichaelKinsy/PiG/internal/stdlib/slices"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -347,19 +346,6 @@ type SlashContext struct {
 	// Used by /login and /logout for auth.json access.
 	AgentDir string
 
-	// Parity harness hooks used only by env-gated test slash commands.
-	ProbeClipboardRead     func() (string, error)
-	ProbeImageFallback     func() (string, error)
-	ProbeCancellableLoader func() (string, error)
-	ProbeSelectList        func() (string, error)
-	ProbeOAuthShared       func() (string, error)
-	ProbeOAuthCallbackPage func() (string, error)
-	ProbeCopilotHeaders    func() (string, error)
-	ProbeOAuthCopilot      func() (string, error)
-	ProbeOAuthCopilotEnv   func() (string, error)
-	ProbeOAuthAnthropic    func() (string, error)
-	ProbeOAuthCodex        func() (string, error)
-
 	// Provider metadata and modal callbacks for /login and /logout.
 	LoginProviders     func() []tui.OAuthProvider
 	LogoutProviders    func() ([]tui.OAuthProvider, error)
@@ -695,23 +681,6 @@ func defaultBuiltins() []BuiltinSlashCommand {
 		// also bound to the ctrl+shift+d global hotkey.
 		{Name: "debug", Description: "Write a debug log", Handler: debugHandler, Hidden: true},
 	}
-	if parityHarnessEnabled() || os.Getenv("PIG_PARITY_HARNESS") == "1" {
-		cmds = append(cmds,
-			BuiltinSlashCommand{Name: "probe-clipboard-read", Description: "Parity harness clipboard probe", Handler: probeClipboardReadHandler},
-			BuiltinSlashCommand{Name: "probe-image-fallback", Description: "Parity harness image fallback probe", Handler: probeImageFallbackHandler},
-			BuiltinSlashCommand{Name: "probe-cancellable-loader", Description: "Parity harness cancellable loader probe", Handler: probeCancellableLoaderHandler},
-			BuiltinSlashCommand{Name: "probe-select-list", Description: "Parity harness SelectList probe", Handler: probeSelectListHandler},
-			BuiltinSlashCommand{Name: "probe-oauth-shared", Description: "Parity harness OAuth shared probe", Handler: probeOAuthSharedHandler},
-			BuiltinSlashCommand{Name: "probe-oauth-callback-page", Description: "Parity harness OAuth callback page probe", Handler: probeOAuthCallbackPageHandler},
-			BuiltinSlashCommand{Name: "probe-copilot-headers", Description: "Parity harness Copilot headers probe", Handler: probeCopilotHeadersHandler},
-			BuiltinSlashCommand{Name: "probe-oauth-copilot", Description: "Parity harness Copilot OAuth probe", Handler: probeOAuthCopilotHandler},
-			BuiltinSlashCommand{Name: "probe-oauth-copilot-env", Description: "Parity harness Copilot env-fallback probe", Handler: probeOAuthCopilotEnvHandler},
-			BuiltinSlashCommand{Name: "probe-oauth-anthropic", Description: "Parity harness Anthropic OAuth probe", Handler: probeOAuthAnthropicHandler},
-			BuiltinSlashCommand{Name: "probe-oauth-codex", Description: "Parity harness OpenAI Codex OAuth probe", Handler: probeOAuthCodexHandler},
-			BuiltinSlashCommand{Name: "probe-oauth-openrouter", Description: "Parity harness OpenRouter OAuth probe", Handler: probeOAuthOpenRouterHandler},
-			BuiltinSlashCommand{Name: "probe-oauth-xai", Description: "Parity harness xAI OAuth probe", Handler: probeOAuthXaiHandler},
-		)
-	}
 	return cmds
 }
 
@@ -719,159 +688,6 @@ func quitHandler(sc *SlashContext) error {
 	if sc.Quit != nil {
 		sc.Quit()
 	}
-	return nil
-}
-
-func probeClipboardReadHandler(sc *SlashContext) error {
-	if sc.ProbeClipboardRead == nil {
-		return fmt.Errorf("clipboard probe unavailable")
-	}
-	out, err := sc.ProbeClipboardRead()
-	if err != nil {
-		return err
-	}
-	sc.Append(out)
-	return nil
-}
-
-func probeImageFallbackHandler(sc *SlashContext) error {
-	if sc.ProbeImageFallback == nil {
-		return fmt.Errorf("image fallback probe unavailable")
-	}
-	out, err := sc.ProbeImageFallback()
-	if err != nil {
-		return err
-	}
-	sc.Append(out)
-	return nil
-}
-
-func probeSelectListHandler(sc *SlashContext) error {
-	if sc.ProbeSelectList == nil {
-		return fmt.Errorf("select-list probe unavailable")
-	}
-	out, err := sc.ProbeSelectList()
-	if err != nil {
-		return err
-	}
-	sc.Append(out)
-	return nil
-}
-
-func probeCancellableLoaderHandler(sc *SlashContext) error {
-	if sc.ProbeCancellableLoader == nil {
-		return fmt.Errorf("cancellable loader probe unavailable")
-	}
-	out, err := sc.ProbeCancellableLoader()
-	if err != nil {
-		return err
-	}
-	sc.Append(out)
-	return nil
-}
-
-func probeOAuthSharedHandler(sc *SlashContext) error {
-	if sc.ProbeOAuthShared == nil {
-		return fmt.Errorf("oauth shared probe unavailable")
-	}
-	out, err := sc.ProbeOAuthShared()
-	if err != nil {
-		return err
-	}
-	sc.Append(out)
-	return nil
-}
-
-func probeOAuthCallbackPageHandler(sc *SlashContext) error {
-	if sc.ProbeOAuthCallbackPage == nil {
-		return fmt.Errorf("oauth callback page probe unavailable")
-	}
-	out, err := sc.ProbeOAuthCallbackPage()
-	if err != nil {
-		return err
-	}
-	sc.Append(out)
-	return nil
-}
-
-func probeCopilotHeadersHandler(sc *SlashContext) error {
-	if sc.ProbeCopilotHeaders == nil {
-		return fmt.Errorf("copilot headers probe unavailable")
-	}
-	out, err := sc.ProbeCopilotHeaders()
-	if err != nil {
-		return err
-	}
-	sc.Append(out)
-	return nil
-}
-
-func probeOAuthCopilotHandler(sc *SlashContext) error {
-	if sc.ProbeOAuthCopilot == nil {
-		return fmt.Errorf("copilot oauth probe unavailable")
-	}
-	out, err := sc.ProbeOAuthCopilot()
-	if err != nil {
-		return err
-	}
-	sc.Append(out)
-	return nil
-}
-
-func probeOAuthCopilotEnvHandler(sc *SlashContext) error {
-	if sc.ProbeOAuthCopilotEnv == nil {
-		return fmt.Errorf("copilot env oauth probe unavailable")
-	}
-	out, err := sc.ProbeOAuthCopilotEnv()
-	if err != nil {
-		return err
-	}
-	sc.Append(out)
-	return nil
-}
-
-func probeOAuthAnthropicHandler(sc *SlashContext) error {
-	if sc.ProbeOAuthAnthropic == nil {
-		return fmt.Errorf("anthropic oauth probe unavailable")
-	}
-	out, err := sc.ProbeOAuthAnthropic()
-	if err != nil {
-		return err
-	}
-	sc.Append(out)
-	return nil
-}
-
-func probeOAuthCodexHandler(sc *SlashContext) error {
-	if sc.ProbeOAuthCodex == nil {
-		return fmt.Errorf("codex oauth probe unavailable")
-	}
-	out, err := sc.ProbeOAuthCodex()
-	if err != nil {
-		return err
-	}
-	sc.Append(out)
-	return nil
-}
-
-// probeOAuthOpenRouterHandler and probeOAuthXaiHandler call package-level probes
-// directly. Unlike the anthropic/codex probes, these need nothing from
-// InteractiveMode, so they avoid the SlashContext function-field wiring.
-func probeOAuthOpenRouterHandler(sc *SlashContext) error {
-	out, err := probeOAuthOpenRouter()
-	if err != nil {
-		return err
-	}
-	sc.Append(out)
-	return nil
-}
-
-func probeOAuthXaiHandler(sc *SlashContext) error {
-	out, err := probeOAuthXai()
-	if err != nil {
-		return err
-	}
-	sc.Append(out)
 	return nil
 }
 

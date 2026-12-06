@@ -1,13 +1,18 @@
 package ai
 
-// Ports packages/ai/src/api/anthropic-messages.ts (stream, buildParams, convertMessages, convertTools, mapStopReason and the strict-tool fallback).
-
 import (
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	compat "github.com/MichaelKinsy/PiG/internal/compat"
+	"github.com/MichaelKinsy/PiG/internal/jsjson"
+	"github.com/MichaelKinsy/PiG/internal/jsonparse"
+	"github.com/MichaelKinsy/PiG/internal/jsonstringify"
+	"github.com/MichaelKinsy/PiG/internal/jsonwire"
+	"github.com/MichaelKinsy/PiG/internal/jsstring"
+	"github.com/MichaelKinsy/PiG/internal/orderedjson"
 	"github.com/MichaelKinsy/PiG/internal/stdlib/maps"
 	"github.com/MichaelKinsy/PiG/internal/stdlib/slices"
 	"io"
@@ -16,14 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	compat "github.com/MichaelKinsy/PiG/internal/compat"
-	"github.com/MichaelKinsy/PiG/internal/jsjson"
-	"github.com/MichaelKinsy/PiG/internal/jsstring"
-
-	"github.com/MichaelKinsy/PiG/internal/jsonstringify"
-	"github.com/MichaelKinsy/PiG/internal/jsonwire"
-	"github.com/MichaelKinsy/PiG/internal/orderedjson"
+	"unicode/utf8"
 )
 
 // AnthropicConfig configures the Anthropic Messages API provider.
@@ -2441,4 +2439,1606 @@ func mapAnthStopReason(reason, refusalExplanation string) (StopReason, string, e
 	default:
 		return "", "", fmt.Errorf("Unhandled stop reason: %s", reason)
 	}
+}
+
+// claudeCodeVersion is the Claude Code release named in the user-agent of
+// OAuth-token requests.
+const claudeCodeVersion = "2.1.322"
+
+// claudeCodeSystemPrompt is the first system block of every OAuth-token request.
+const claudeCodeSystemPrompt = "You are Claude Code, Anthropic's official CLI for Claude."
+
+const (
+	claudeCodeBeta               = "claude-code-20250219"
+	oauthBeta                    = "oauth-2025-04-20"
+	fineGrainedToolStreamingBeta = "fine-grained-tool-streaming-2025-05-14"
+	interleavedThinkingBeta      = "interleaved-thinking-2025-05-14"
+	serverSideFallbackBeta       = "server-side-fallback-2026-07-01"
+	midConversationEffortBeta    = "mid-conversation-output-config-2026-07-01"
+	thinkingBindingControlsBeta  = "thinking-binding-controls-2026-08-01"
+	// inlineToolsBeta enables tool_addition blocks with inline tool
+	// definitions and tool_removal blocks in mid-conversation system messages.
+	inlineToolsBeta = "inline-tools-2026-09-15"
+)
+
+// claudeCodeTools lists the Claude Code 2.x tool names in canonical casing.
+var claudeCodeTools = []string{
+	"Read",
+	"Write",
+	"Edit",
+	"Bash",
+	"Grep",
+	"Glob",
+	"AskUserQuestion",
+	"EnterPlanMode",
+	"ExitPlanMode",
+	"KillShell",
+	"NotebookEdit",
+	"Skill",
+	"Task",
+	"TaskOutput",
+	"TodoWrite",
+	"WebFetch",
+	"WebSearch",
+}
+
+var ccToolLookup = func() map[string]string {
+	lookup := make(map[string]string, len(claudeCodeTools))
+	for _, name := range claudeCodeTools {
+		lookup[jsstring.ToLower(name)] = name
+	}
+	return lookup
+}()
+
+// toClaudeCodeName returns the Claude Code casing of a tool name that matches a
+// Claude Code tool case-insensitively, and any other name unchanged.
+func toClaudeCodeName(name string) string {
+	if canonical, ok := ccToolLookup[jsstring.ToLower(name)]; ok {
+		return canonical
+	}
+	return name
+}
+
+// fromClaudeCodeName maps a streamed tool name back to the casing of the
+// matching current tool, and returns an unmatched name unchanged.
+func fromClaudeCodeName(name string, tools []ToolSchema) string {
+	lowerName := jsstring.ToLower(name)
+	for _, tool := range tools {
+		if jsstring.ToLower(tool.Name) == lowerName {
+			return tool.Name
+		}
+	}
+	return name
+}
+
+// isOAuthToken reports whether an API key is an Anthropic subscription token.
+func isOAuthToken(apiKey string) bool {
+	return strings.Contains(apiKey, "sk-ant-oat")
+}
+
+// anthropicHeaderEntry is one key of a JavaScript header record.
+type anthropicHeaderEntry struct {
+	name string
+	// value nil is JavaScript null: it removes the header.
+	value *string
+	// defined false reserves the key's position without a value.
+	defined bool
+}
+
+// anthropicHeaders is a JavaScript header record built with Object.assign:
+// keys are case-sensitive, and a reassigned key keeps its first position. When
+// the record reaches the request, keys apply in order and the last key wins
+// case-insensitively.
+type anthropicHeaders struct {
+	entries []anthropicHeaderEntry
+}
+
+func (headers *anthropicHeaders) assign(name string, value *string) {
+	for index := range headers.entries {
+		if headers.entries[index].name == name {
+			headers.entries[index].value = value
+			headers.entries[index].defined = true
+			return
+		}
+	}
+	headers.entries = append(headers.entries, anthropicHeaderEntry{name: name, value: value, defined: true})
+}
+
+func (headers *anthropicHeaders) set(name, value string) {
+	headers.assign(name, &value)
+}
+
+// mergeAnthropicHeaders mirrors upstream mergeHeaders (Object.assign over each
+// source in order).
+func mergeAnthropicHeaders(sources ...anthropicHeaders) anthropicHeaders {
+	var merged anthropicHeaders
+	for _, source := range sources {
+		for _, entry := range source.entries {
+			if entry.defined {
+				merged.assign(entry.name, entry.value)
+			}
+		}
+	}
+	return merged
+}
+
+// anthropicIdentityHeaders are the client identity's default headers (utils/identity.ts getIdentityHeaders) as the lowest source of the client headers.
+func anthropicIdentityHeaders(target ClientIdentityTarget, identity *ClientIdentity) anthropicHeaders {
+	var headers anthropicHeaders
+	for _, pair := range identityHeaderPairs(target, identity) {
+		headers.set(pair[0], pair[1])
+	}
+	return headers
+}
+
+// anthropicHeadersFromMap converts configured headers in sorted key order,
+// which fixes the order of keys that differ only by case.
+func anthropicHeadersFromMap(values map[string]string) anthropicHeaders {
+	var headers anthropicHeaders
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		headers.set(name, values[name])
+	}
+	return headers
+}
+
+// anthropicHeadersFromProviderHeaders converts request headers in sorted key
+// order; a nil value stays JavaScript null.
+func anthropicHeadersFromProviderHeaders(values ProviderHeaders) anthropicHeaders {
+	var headers anthropicHeaders
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		headers.assign(name, values[name])
+	}
+	return headers
+}
+
+// anthropicClient is the upstream createClient result: the SDK auth options,
+// the client default headers, and whether the request uses the Claude Code
+// identity.
+type anthropicClient struct {
+	// injected is the caller's client (StreamOptions.AnthropicClient); when set, the fields below are unused and the request never reaches the provider's own HTTP path.
+	injected AnthropicClient
+	// apiKey is sent as X-Api-Key when non-empty.
+	apiKey string
+	// authToken is sent as Authorization: Bearer when non-empty.
+	authToken      string
+	defaultHeaders anthropicHeaders
+	isOAuthToken   bool
+	// federation is the request's hold on the shared workload identity federation client; its token authorizes the request just before it is sent.
+	federation *anthropicFederationLease
+}
+
+// createClient mirrors upstream createClient. The Copilot branch (UseBearerAuth)
+// and the OAuth-token branch send the key as a bearer token; the OAuth-token
+// branch also presents the Claude Code identity. Every other request sends the
+// key as X-Api-Key, or leaves auth to the headers.
+func (p *anthropicProvider) createClient(apiKey string, identity *ClientIdentity, optionsHeaders, dynamicHeaders, sessionAffinityHeaders anthropicHeaders, federation *anthropicFederationLease) anthropicClient {
+	modelHeaders := anthropicHeadersFromMap(p.cfg.ExtraHeaders)
+	identityHeaders := anthropicIdentityHeaders(ClientIdentityTarget{Provider: p.cfg.ProviderID, BaseURL: p.cfg.BaseURL}, identity)
+	var base anthropicHeaders
+	base.set("accept", "application/json")
+	base.set("anthropic-dangerous-direct-browser-access", "true")
+	if p.cfg.UseBearerAuth {
+		return anthropicClient{
+			authToken:      apiKey,
+			defaultHeaders: mergeAnthropicHeaders(identityHeaders, base, modelHeaders, dynamicHeaders, optionsHeaders),
+		}
+	}
+	if apiKey != "" && isOAuthToken(apiKey) {
+		base.set("user-agent", "claude-cli/"+claudeCodeVersion)
+		base.set("x-app", "cli")
+		return anthropicClient{
+			authToken:      apiKey,
+			defaultHeaders: mergeAnthropicHeaders(base, modelHeaders, optionsHeaders),
+			isOAuthToken:   true,
+		}
+	}
+	return anthropicClient{
+		apiKey:         apiKey,
+		defaultHeaders: mergeAnthropicHeaders(identityHeaders, base, sessionAffinityHeaders, modelHeaders, optionsHeaders),
+		federation:     federation,
+	}
+}
+
+// applyAnthropicRequestHeaders layers request headers the way the Anthropic SDK
+// buildHeaders does: SDK defaults, auth, client default headers, the JSON body
+// content type, then the anthropic-beta header derived from params.betas.
+func applyAnthropicRequestHeaders(request *http.Request, client anthropicClient, betas *string, params anthropicParamHeaders) {
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("anthropic-dangerous-direct-browser-access", "true")
+	request.Header.Set("anthropic-version", "2023-06-01")
+	if client.apiKey != "" {
+		request.Header.Set("X-Api-Key", client.apiKey)
+	}
+	if client.authToken != "" {
+		request.Header.Set("Authorization", "Bearer "+client.authToken)
+	}
+	for _, entry := range client.defaultHeaders.entries {
+		if !entry.defined {
+			continue
+		}
+		if strings.EqualFold(entry.name, "host") {
+			if entry.value == nil {
+				request.Host = ""
+			} else {
+				request.Host = *entry.value
+			}
+			continue
+		}
+		if entry.value == nil {
+			request.Header.Del(entry.name)
+			continue
+		}
+		request.Header.Set(entry.name, *entry.value)
+	}
+	request.Header.Set("Content-Type", "application/json")
+	if betas != nil {
+		request.Header.Set("anthropic-beta", *betas)
+	}
+	if params.userProfileID != nil {
+		request.Header.Set("anthropic-user-profile-id", *params.userProfileID)
+	}
+	if params.workspaceID != nil {
+		request.Header.Set("anthropic-workspace-id", *params.workspaceID)
+	}
+}
+
+// anthropicBetaInputs are the request facts upstream getBetaFeatures reads.
+type anthropicBetaInputs struct {
+	isOAuthToken                    bool
+	hasTools                        bool
+	supportsEagerToolInputStreaming bool
+	reasoning                       bool
+	thinkingEnabled                 bool
+	interleavedThinking             bool // options.interleavedThinking ?? true
+	forceAdaptiveThinking           bool
+	hasFallbacks                    bool
+	supportsMidConvoEffort          bool
+	// nativeToolChanges reports that the request carries tool_addition or
+	// tool_removal blocks and deferred tool declarations.
+	nativeToolChanges bool
+	// messageThreads reports that the session uses message threads.
+	messageThreads bool
+}
+
+// getBetaFeatures mirrors upstream getBetaFeatures. A configured anthropic-beta
+// header (the last case-insensitive match across model headers, then request
+// headers) replaces the computed list: null suppresses every beta, and a value
+// is split on commas, ECMAScript-trimmed, and deduplicated.
+func getBetaFeatures(modelHeaders, optionsHeaders anthropicHeaders, inputs anthropicBetaInputs) []string {
+	var configured *string
+	found := false
+	for _, headers := range []anthropicHeaders{modelHeaders, optionsHeaders} {
+		for _, entry := range headers.entries {
+			if entry.defined && jsstring.ToLower(entry.name) == "anthropic-beta" {
+				configured, found = entry.value, true
+			}
+		}
+	}
+	if found {
+		if configured == nil {
+			return nil
+		}
+		var features []string
+		for _, feature := range strings.Split(*configured, ",") {
+			if feature = trimJSWhitespace(feature); feature != "" {
+				features = append(features, feature)
+			}
+		}
+		return uniqueStrings(features)
+	}
+
+	var features []string
+	if inputs.isOAuthToken {
+		features = append(features, claudeCodeBeta, oauthBeta)
+	}
+	if inputs.hasTools && !inputs.supportsEagerToolInputStreaming {
+		features = append(features, fineGrainedToolStreamingBeta)
+	}
+	if inputs.reasoning && inputs.thinkingEnabled && inputs.interleavedThinking && !inputs.forceAdaptiveThinking {
+		features = append(features, interleavedThinkingBeta)
+	}
+	if inputs.hasFallbacks {
+		features = append(features, serverSideFallbackBeta)
+	}
+	if inputs.supportsMidConvoEffort {
+		features = append(features, midConversationEffortBeta, thinkingBindingControlsBeta)
+	}
+	if inputs.nativeToolChanges {
+		features = append(features, inlineToolsBeta)
+	}
+	if inputs.messageThreads {
+		features = append(features, messageThreadsBeta)
+	}
+	return uniqueStrings(features)
+}
+
+func uniqueStrings(values []string) []string {
+	var unique []string
+	for _, value := range values {
+		if !slices.Contains(unique, value) {
+			unique = append(unique, value)
+		}
+	}
+	return unique
+}
+
+// AnthropicClient is the part of an Anthropic SDK client that the Anthropic Messages provider uses: Pi's `client.beta.messages.create(params, requestOptions).asResponse()` (anthropic-messages.ts:650). Inject one through StreamOptions.AnthropicClient to send the request through an alternative client that shares the Messages API, such as Anthropic on Vertex.
+//
+// upstream: packages/ai/src/api/anthropic-messages.ts:286-290 (AnthropicOptions.client), 607-609
+type AnthropicClient interface {
+	// CreateMessage sends the streaming Messages request and returns its raw response. ctx carries the request's abort. The provider reads the streamed events from the response body and handles a non-success status itself. A retryable failure that implements ProviderRequestError is retried within StreamOptions.MaxRetries, as retryProviderRequest does for Pi's client.
+	CreateMessage(ctx context.Context, params AnthropicCreateParams, options AnthropicRequestOptions) (*http.Response, error)
+}
+
+// AnthropicCreateParams are the Messages request an injected AnthropicClient sends: the params after the payload hook, with streaming enforced.
+type AnthropicCreateParams struct {
+	// Body is the JSON request body. The betas list is not in it.
+	Body []byte
+	// Betas is the comma-joined anthropic-beta header value the SDK derives from params.betas; nil sends no header.
+	Betas *string
+	// UserProfileID and WorkspaceID are the anthropic-user-profile-id and anthropic-workspace-id header values the SDK derives from params.user_profile_id
+	// and params.workspace_id (beta/messages/messages.js:24-58); nil sends no header.
+	UserProfileID, WorkspaceID *string
+}
+
+// AnthropicRequestOptions are the SDK request options of the call (anthropic-messages.ts:644-648; its `signal` is CreateMessage's ctx and its `maxRetries: 0` is the provider's own retry).
+type AnthropicRequestOptions struct {
+	// TimeoutMs is StreamOptions.TimeoutMs; nil sets none.
+	TimeoutMs *int
+}
+
+// wire is the request the body is written from and the anthropic-beta header value: the SDK removes params.betas from the body and sends betas.toString(), and the stream is always on. Marshalling the result as marshalRequestBody does gives the body.
+func (request anthRequest) wire() (anthRequest, *string) {
+	request.Stream = true
+	var betas *string
+	if request.Betas != nil {
+		joined := strings.Join(request.Betas, ",")
+		betas = &joined
+	}
+	request.Betas = nil
+	return request, betas
+}
+
+// anthropicWireBody enforces streaming on replacement payloads and splits request params into the HTTP body and anthropic-beta header. The SDK removes params.betas from the body and sends betas.toString(); absent betas send no header.
+func anthropicWireBody(payload any) ([]byte, *string, error) {
+	if request, ok := payload.(anthRequest); ok {
+		request, betas := request.wire()
+		body, err := marshalRequestBody(request)
+		return body, betas, err
+	}
+	body, err := marshalRequestBody(payload)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Pi sends `{ ...nextParams, stream: true }` for any value a hook returns (anthropic-messages.ts:640-642), and the SDK serializes that object in its own member order; only stream and betas are edited.
+	members, err := jsonSpreadMembers(body)
+	if err != nil {
+		return body, nil, nil
+	}
+	var betas *string
+	kept := members[:0]
+	streamSet := false
+	for _, member := range members {
+		switch member.key {
+		case "betas":
+			var list []string
+			var single string
+			switch {
+			case json.Unmarshal(member.value, &list) == nil && list != nil:
+				joined := strings.Join(list, ",")
+				betas = &joined
+			// A string; null sends no header, as `betas?.toString()` is then undefined.
+			case len(member.value) > 0 && member.value[0] == '"' && json.Unmarshal(member.value, &single) == nil:
+				betas = &single
+			}
+			continue
+		case "stream":
+			member.value = json.RawMessage("true")
+			streamSet = true
+		}
+		kept = append(kept, member)
+	}
+	if !streamSet {
+		kept = append(kept, jsonMember{key: "stream", value: json.RawMessage("true")})
+	}
+	body, err = writeJSONObjectMembers(kept)
+	return body, betas, err
+}
+
+// anthropicParamHeaders are the headers the SDK's beta messages.create derives from params members other than betas.
+type anthropicParamHeaders struct{ userProfileID, workspaceID *string }
+
+// anthropicSDKError is an error the Anthropic SDK throws from create() before any request; its message is the stream's error message.
+type anthropicSDKError struct{ message string }
+
+func (e *anthropicSDKError) Error() string { return e.message }
+
+// anthropicSDKParams applies the rest of beta messages.create (beta/messages/messages.js:24-58, :140-156) to a replacement body: output_format becomes
+// output_config.format (an error when output_config.format is also set), and user_profile_id and workspace_id leave the body as headers.
+func anthropicSDKParams(body []byte) ([]byte, anthropicParamHeaders, error) {
+	var headers anthropicParamHeaders
+	members, err := readJSONObjectMembers(body)
+	if err != nil {
+		return body, headers, nil
+	}
+	truthy := func(raw json.RawMessage) bool {
+		switch strings.TrimSpace(string(raw)) {
+		case "null", "false", "0", `""`, "-0", "0.0":
+			return false
+		}
+		return true
+	}
+	formatAt, configAt := -1, -1
+	for i, member := range members {
+		switch member.key {
+		case "output_format":
+			if truthy(member.value) {
+				formatAt = i
+			}
+		case "output_config":
+			configAt = i
+		}
+	}
+	if formatAt >= 0 {
+		var config []jsonMember
+		if configAt >= 0 {
+			if config, err = jsonSpreadMembers(members[configAt].value); err != nil {
+				return body, headers, nil
+			}
+			for _, member := range config {
+				if member.key == "format" && truthy(member.value) {
+					return nil, headers, &anthropicSDKError{"Both output_format and output_config.format were provided. Please use only output_config.format (output_format is deprecated)."}
+				}
+			}
+		}
+		format := members[formatAt].value
+		replaced := false
+		for i := range config {
+			if config[i].key == "format" {
+				config[i].value, replaced = format, true
+			}
+		}
+		if !replaced {
+			config = append(config, jsonMember{key: "format", value: format})
+		}
+		merged, err := writeJSONObjectMembers(config)
+		if err != nil {
+			return nil, headers, err
+		}
+		members = slices.Delete(members, formatAt, formatAt+1)
+		if configAt > formatAt {
+			configAt--
+		}
+		if configAt >= 0 {
+			members[configAt].value = merged
+		} else {
+			members = append(members, jsonMember{key: "output_config", value: merged})
+		}
+	}
+	kept := members[:0]
+	for _, member := range members {
+		switch member.key {
+		case "user_profile_id", "workspace_id":
+			if value, ok := jsStringOf(member.value); ok {
+				if member.key == "user_profile_id" {
+					headers.userProfileID = &value
+				} else {
+					headers.workspaceID = &value
+				}
+			}
+			continue
+		}
+		kept = append(kept, member)
+	}
+	out, err := writeJSONObjectMembers(kept)
+	return out, headers, err
+}
+
+// jsStringOf is String(value) of a header value the SDK passes through: a JSON string, number or boolean. Null, an object and an array send no header here.
+func jsStringOf(raw json.RawMessage) (string, bool) {
+	trimmed := strings.TrimSpace(string(raw))
+	switch {
+	case trimmed == "" || trimmed == "null" || trimmed[0] == '{' || trimmed[0] == '[':
+		return "", false
+	case trimmed[0] == '"':
+		var text string
+		return text, json.Unmarshal(raw, &text) == nil
+	}
+	return trimmed, true
+}
+
+// decodeAnthropicDeltaFast decodes the common content_block_delta record, an object with a type, an integer index and a
+// delta holding its type and one non-empty string member, without reflection. It answers false for anything else (an
+// unknown or case-folded member name, a member of another type, an empty or absent text member that decodeAnthropicDeltaEvent
+// reads a second time, a duplicate member, malformed JSON), and the caller then runs decodeAnthropicDeltaEventReflect, so the two agree wherever this answers true.
+func decodeAnthropicDeltaFast(data string) (anthEventContentBlockDelta, bool) {
+	var ev anthEventContentBlockDelta
+	p := chunkScanner{s: data}
+	p.ws()
+	if !p.byte('{') {
+		return ev, false
+	}
+	var seenIndex, seenDelta bool
+	p.ws()
+	if p.peek() == '}' {
+		return ev, false
+	}
+	for {
+		p.ws()
+		key, ok := p.str()
+		if !ok {
+			return ev, false
+		}
+		p.ws()
+		if !p.byte(':') {
+			return ev, false
+		}
+		p.ws()
+		switch key {
+		case "index":
+			if seenIndex {
+				return ev, false
+			}
+			seenIndex = true
+			value, ok := p.int()
+			if !ok {
+				return ev, false
+			}
+			ev.Index = anthBlockIndex{value: value, present: true}
+		case "delta":
+			if seenDelta {
+				return ev, false
+			}
+			seenDelta = true
+			if !p.anthropicDelta(&ev) {
+				return ev, false
+			}
+		default:
+			if namesAlike(key, "index") || namesAlike(key, "delta") || !p.scalar() {
+				return ev, false
+			}
+		}
+		p.ws()
+		if p.byte(',') {
+			continue
+		}
+		if !p.byte('}') {
+			return ev, false
+		}
+		break
+	}
+	p.ws()
+	if p.i != len(p.s) || !seenDelta {
+		return ev, false
+	}
+	if member := anthropicDeltaMember(&ev); member != nil && *member == "" {
+		return ev, false
+	}
+	return ev, true
+}
+
+func (p *chunkScanner) anthropicDelta(ev *anthEventContentBlockDelta) bool {
+	if !p.byte('{') {
+		return false
+	}
+	var seen [5]bool
+	p.ws()
+	if p.peek() == '}' {
+		return false
+	}
+	for {
+		p.ws()
+		key, ok := p.str()
+		if !ok {
+			return false
+		}
+		p.ws()
+		if !p.byte(':') {
+			return false
+		}
+		p.ws()
+		var target *string
+		slot := -1
+		switch key {
+		case "type":
+			slot, target = 0, &ev.Delta.Type
+		case "text":
+			slot, target = 1, &ev.Delta.Text
+		case "thinking":
+			slot, target = 2, &ev.Delta.Thinking
+		case "partial_json":
+			slot, target = 3, &ev.Delta.PartialJSON
+		case "signature":
+			slot, target = 4, &ev.Delta.Signature
+		default:
+			for _, field := range [...]string{"type", "text", "thinking", "partial_json", "signature"} {
+				if namesAlike(key, field) {
+					return false
+				}
+			}
+		}
+		if slot >= 0 {
+			if seen[slot] {
+				return false
+			}
+			seen[slot] = true
+			text, ok := p.str()
+			if !ok {
+				return false
+			}
+			*target = strings.Clone(text)
+		} else if !p.scalar() {
+			return false
+		}
+		p.ws()
+		if p.byte(',') {
+			continue
+		}
+		return p.byte('}')
+	}
+}
+
+// A message_start, content_block_start or message_delta record that is valid JSON but holds a member of an unexpected type is read by Pi's JavaScript member by
+// member (anthropic-messages.ts:665-735, :815-857). normalizeAnthropicEventJS rewrites such a record into the shape the typed decoder expects for exactly the cases
+// whose JS result it reproduces: a member the stream never reads, a member read through `?.` or `|| 0` that yields nothing, a non-object read as an empty object,
+// `?? ""` on a text member, and a stop_reason that mapStopReason cannot match. A member Pi stores as the raw value (ids, names, a message_delta usage count, a
+// non-numeric index) is not rewritten, so the typed decode fails again and the turn ends with the decode error.
+// upstream: anthropic-messages.ts:665-857
+
+// anthropicEventJS is what the JS read of a mistyped record yields beyond the rewritten record.
+type anthropicEventJS struct {
+	// unhandledStopReason is set for a truthy stop_reason that is not a string: mapStopReason's switch compares with ===, matches no case, and throws
+	// `Unhandled stop reason: ${reason}` (:1617-1648). stopReasonText is String(reason).
+	unhandledStopReason bool
+	stopReasonText      string
+	// responseModel is String(message.model) for a model that is not a string or null: it differs from model.id and matches no fallback model (:668-676).
+	responseModel string
+}
+
+// decodeAnthropicEventJS decodes a message_start, content_block_start or message_delta record. A record the typed decode rejects for a member's type takes the JS
+// read; a record whose mistyped member the JS read does not model ends the turn with the first decode error.
+func decodeAnthropicEventJS(sse anthropicStreamEvent, target any) (anthropicEventJS, error) {
+	var js anthropicEventJS
+	text := jsjson.NormalizeIntegers([]byte(sse.JSON))
+	// JSON.parse keeps a lone UTF-16 surrogate, which the name of a called tool can hold (the agent loop finds the tool by that name).
+	err := jsstring.UnmarshalKeepingSurrogates(text, &target)
+	if _, ok := compat.AsType[*json.UnmarshalTypeError](err); ok {
+		if normalized, read, ok := normalizeAnthropicEventJS(sse.Type, text); ok && json.Unmarshal(normalized, target) == nil {
+			js, err = read, nil
+		}
+	}
+	if err != nil {
+		return js, &anthropicSSEParseError{sse: sse.serverSentEvent, cause: err}
+	}
+	return js, nil
+}
+
+func normalizeAnthropicEventJS(kind string, data []byte) (normalized []byte, js anthropicEventJS, ok bool) {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	var value any
+	if decoder.Decode(&value) != nil {
+		return nil, js, false
+	}
+	record, isObject := value.(map[string]any)
+	if !isObject {
+		return nil, js, false
+	}
+	switch kind {
+	case "message_start":
+		ok = normalizeAnthropicMessageStart(record, &js)
+	case "content_block_start":
+		ok = normalizeAnthropicContentBlockStart(record)
+	case "message_delta":
+		ok = normalizeAnthropicMessageDelta(record, &js)
+	}
+	if !ok {
+		return nil, js, false
+	}
+	// JSON.parse keeps the record's member order; the rewritten record keeps it too.
+	out, err := orderedjson.MarshalInSourceOrder(record, data)
+	if err != nil {
+		return nil, js, false
+	}
+	return out, js, true
+}
+
+func normalizeAnthropicMessageStart(record map[string]any, js *anthropicEventJS) bool {
+	message, isObject := record["message"].(map[string]any)
+	if !isObject {
+		// A message that is not an object has no id, model or usage; anthropicMessageStartReadErrors reports the read of its usage.
+		record["message"] = map[string]any{}
+		return true
+	}
+	if model, present := message["model"]; present {
+		if _, isString := model.(string); !isString && model != nil {
+			js.responseModel = jsToString(model)
+			delete(message, "model")
+		}
+	}
+	usage, present := message["usage"]
+	if !present || usage == nil {
+		return true
+	}
+	usageObject, isObject := usage.(map[string]any)
+	if !isObject {
+		// Every `event.message.usage.x || 0` reads undefined on a value that is not an object.
+		delete(message, "usage")
+		return true
+	}
+	for _, key := range []string{"input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"} {
+		if !numberOrFalsy(usageObject, key) {
+			return false
+		}
+	}
+	if cacheCreation, present := usageObject["cache_creation"]; present {
+		cacheObject, isObject := cacheCreation.(map[string]any)
+		if !isObject {
+			delete(usageObject, "cache_creation")
+			return true
+		}
+		return numberOrFalsy(cacheObject, "ephemeral_1h_input_tokens")
+	}
+	return true
+}
+
+// anthropicContentBlockMembers names the members each content_block_start case reads (:689-734); a type no case matches reads none.
+var anthropicContentBlockMembers = map[string][]string{
+	"text":              {"text"},
+	"thinking":          {"thinking", "signature"},
+	"redacted_thinking": {"data"},
+	"tool_use":          {"id", "name", "input"},
+	"fallback":          {},
+}
+
+func normalizeAnthropicContentBlockStart(record map[string]any) bool {
+	block, present := record["content_block"]
+	if !present || block == nil {
+		return true
+	}
+	blockObject, isObject := block.(map[string]any)
+	if !isObject {
+		// `event.content_block.type` is undefined on a value that is not an object, so no case adds a block.
+		record["content_block"] = map[string]any{}
+		return true
+	}
+	kind, _ := blockObject["type"].(string)
+	read := map[string]any{}
+	if kind != "" {
+		read["type"] = kind
+	}
+	for _, key := range anthropicContentBlockMembers[kind] {
+		member, present := blockObject[key]
+		if !present {
+			continue
+		}
+		switch key {
+		case "text", "thinking", "signature":
+			// `?? ""` keeps any value that is not null or undefined, and the deltas append to it with `+=`.
+			if member != nil {
+				member = jsToString(member)
+			}
+		}
+		read[key] = member
+	}
+	record["content_block"] = read
+	return true
+}
+
+func normalizeAnthropicMessageDelta(record map[string]any, js *anthropicEventJS) bool {
+	if delta, present := record["delta"]; present && delta != nil {
+		deltaObject, isObject := delta.(map[string]any)
+		if !isObject {
+			// `event.delta.stop_reason` is undefined on a value that is not an object.
+			record["delta"] = map[string]any{}
+		} else if !normalizeAnthropicStopDelta(deltaObject, js) {
+			return false
+		}
+	}
+	usage, present := record["usage"]
+	if !present || usage == nil {
+		return true
+	}
+	usageObject, isObject := usage.(map[string]any)
+	if !isObject {
+		// `if (event.usage)` reads every member below as undefined on a value that is not an object.
+		delete(record, "usage")
+		return true
+	}
+	if cacheCreation, present := usageObject["cache_creation"]; present {
+		if _, isObject := cacheCreation.(map[string]any); !isObject {
+			delete(usageObject, "cache_creation")
+		}
+	}
+	if details, present := usageObject["output_tokens_details"]; present {
+		if _, isObject := details.(map[string]any); !isObject {
+			delete(usageObject, "output_tokens_details")
+		}
+	}
+	return true
+}
+
+func normalizeAnthropicStopDelta(delta map[string]any, js *anthropicEventJS) bool {
+	reason, present := delta["stop_reason"]
+	if present && reason != nil {
+		if _, isString := reason.(string); !isString {
+			if jsTruthy(reason) {
+				js.unhandledStopReason = true
+				js.stopReasonText = jsToString(reason)
+			}
+			delete(delta, "stop_reason")
+		}
+	}
+	// stop_details is read only for a "refusal", as `stopDetails?.explanation || ...`.
+	details, present := delta["stop_details"]
+	if !present || details == nil {
+		return true
+	}
+	detailsObject, isObject := details.(map[string]any)
+	if text, _ := delta["stop_reason"].(string); !isObject || text != "refusal" {
+		delete(delta, "stop_details")
+		return true
+	}
+	delete(detailsObject, "type")
+	if explanation, present := detailsObject["explanation"]; present {
+		if _, isString := explanation.(string); !isString && explanation != nil {
+			if jsTruthy(explanation) {
+				return false
+			}
+			delete(detailsObject, "explanation")
+		}
+	}
+	return true
+}
+
+// numberOrFalsy keeps a number or null member, drops a falsy member that is not one (`x || 0` reads 0), and reports false for any other value.
+func numberOrFalsy(object map[string]any, key string) bool {
+	value, present := object[key]
+	if !present || value == nil {
+		return true
+	}
+	if _, isNumber := value.(json.Number); isNumber {
+		return true
+	}
+	if jsTruthy(value) {
+		return false
+	}
+	delete(object, key)
+	return true
+}
+
+// anthropicRecord is a record's members as Pi's JSON.parse gives them, or nil for a record that is not an object.
+func anthropicRecord(text string) map[string]any {
+	decoder := json.NewDecoder(bytes.NewReader([]byte(text)))
+	decoder.UseNumber()
+	var record map[string]any
+	if decoder.Decode(&record) != nil {
+		return nil
+	}
+	return record
+}
+
+// jsReadError is the TypeError V8 throws for `object[key].property` when the member is null or absent, and nil when it holds a value. A value that is not an
+// object reads property as undefined without throwing.
+func jsReadError(object map[string]any, key, property string) error {
+	value, present := object[key]
+	switch {
+	case !present:
+		return fmt.Errorf("Cannot read properties of undefined (reading '%s')", property)
+	case value == nil:
+		return fmt.Errorf("Cannot read properties of null (reading '%s')", property)
+	}
+	return nil
+}
+
+// anthropicMessageStartReadErrors are the TypeErrors message_start throws (anthropic-messages.ts:666, :679): reading `event.message.id` before anything is
+// recorded, and reading `event.message.usage.input_tokens` after the response id and model are.
+func anthropicMessageStartReadErrors(text string) (atID, atUsage error) {
+	record := anthropicRecord(text)
+	if err := jsReadError(record, "message", "id"); err != nil {
+		return err, nil
+	}
+	message, _ := record["message"].(map[string]any)
+	return nil, jsReadError(message, "usage", "input_tokens")
+}
+
+// anthMessageKey records every value of m that its encoding reads (messageKey). It reports false for a message it cannot record whole, which is then encoded each time.
+//
+// A field added to anthMessage, anthContentBlock, anthToolChange, anthTool or what they hold must be written here: TestMessageKeysReadEveryField fails for a field the record does not read.
+func anthMessageKey(k *messageKey, m *anthMessage) bool {
+	k.text(m.Role)
+	if !k.anthValue(m.Content) {
+		return false
+	}
+	k.present(m.OutputConfig != nil)
+	if m.OutputConfig != nil {
+		k.text(string(m.OutputConfig.Effort))
+	}
+	return k.ok()
+}
+
+// anthValue writes a value of an any field of a message: a decoded JSON value, or the blocks a message or a tool result holds.
+func (k *messageKey) anthValue(value any) bool {
+	blocks, isBlocks := value.([]anthContentBlock)
+	if !isBlocks {
+		return k.json(value)
+	}
+	k.tag(keyBlocks)
+	k.length(len(blocks), blocks == nil)
+	for i := range blocks {
+		if k.over {
+			break
+		}
+		if !k.anthBlock(&blocks[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func (k *messageKey) anthBlock(b *anthContentBlock) bool {
+	k.text(b.Type)
+	k.text(b.Text)
+	k.text(b.ID)
+	k.text(b.Name)
+	if !k.anthValue(b.Input) {
+		return false
+	}
+	k.text(b.ToolUseID)
+	if !k.anthValue(b.Content) {
+		return false
+	}
+	k.optionalBool(b.IsError)
+	k.present(b.Source != nil)
+	if b.Source != nil {
+		k.text(b.Source.Type)
+		k.text(b.Source.MediaType)
+		k.text(b.Source.Data)
+	}
+	k.text(b.Thinking)
+	k.text(b.Signature)
+	k.text(b.Data)
+	k.present(b.Tool != nil)
+	if b.Tool != nil {
+		k.text(b.Tool.Type)
+		k.text(b.Tool.Name)
+		k.present(b.Tool.Definition != nil)
+		if b.Tool.Definition != nil && !k.anthTool(b.Tool.Definition) {
+			return false
+		}
+	}
+	k.anthCacheControl(b.CacheControl)
+	return k.ok()
+}
+
+func (k *messageKey) anthTool(t *anthTool) bool {
+	k.text(t.Name)
+	k.text(t.Description)
+	if !k.json(t.EagerInputStream) {
+		return false
+	}
+	k.optionalBool(t.Strict)
+	if !k.object(t.InputSchema) {
+		return false
+	}
+	k.order(t.inputSchemaOrder)
+	k.boolean(t.DeferLoading)
+	k.anthCacheControl(t.CacheControl)
+	return k.ok()
+}
+
+func (k *messageKey) anthCacheControl(c *anthCacheControl) {
+	k.present(c != nil)
+	if c != nil {
+		k.text(c.Type)
+		k.text(c.TTL)
+	}
+}
+
+// The chunk source is the body's ReadableStream reader: ReadChunk is `await reader.read()`, including the reactions Node spends before the read settles.
+
+// anthropicReaderSource adapts an ordinary reader. It has no observable read readiness.
+type anthropicReaderSource struct {
+	reader io.Reader
+	buffer []byte
+}
+
+func (source *anthropicReaderSource) ReadChunk() ([]byte, error) {
+	if source.buffer == nil {
+		source.buffer = make([]byte, 32*1024)
+	}
+	count, err := source.reader.Read(source.buffer)
+	return source.buffer[:count], err
+}
+
+// anthropicPublishingSource publishes the producer's state before every read releases the executor, so a consumer that runs while the body is pending sees the mutations made since the last push.
+type anthropicPublishingSource struct {
+	openAIStreamChunkReader
+	builder *assistantStreamBuilder
+}
+
+func (source anthropicPublishingSource) ReadChunk() ([]byte, error) {
+	source.builder.publishPending()
+	return source.openAIStreamChunkReader.ReadChunk()
+}
+
+var errAnthropicRequestAborted = errors.New("Request was aborted")
+
+// anthropicSSEState is SseDecoderState.
+type anthropicSSEState struct {
+	event string
+	data  []string
+	// arena holds the lines of the records of one chunk; the lines of the record being read start at rawStart. A flushed record owns its lines as a slice of the arena that nothing appends to, and the arena is replaced, never reused, when it has no room (reserveLines).
+	arena    []string
+	rawStart int
+}
+
+// reserveLines makes room in the arena for n more lines, so the records of a chunk take one allocation of lines between them.
+func (state *anthropicSSEState) reserveLines(n int) {
+	if cap(state.arena)-len(state.arena) >= n {
+		return
+	}
+	pending := len(state.arena) - state.rawStart
+	arena := make([]string, pending, pending+n)
+	copy(arena, state.arena[state.rawStart:])
+	state.arena, state.rawStart = arena, 0
+}
+
+// flush is flushSseEvent.
+func (state *anthropicSSEState) flush() (serverSentEvent, bool) {
+	if state.event == "" && len(state.data) == 0 {
+		state.rawStart = len(state.arena)
+		return serverSentEvent{}, false
+	}
+	end := len(state.arena)
+	event := serverSentEvent{Event: state.event, Data: strings.Join(state.data, "\n"), Raw: state.arena[state.rawStart:end:end]}
+	state.rawStart = end
+	state.event = ""
+	compat.Clear(state.data)
+	state.data = state.data[:0]
+	return event, true
+}
+
+// decode is decodeSseLine.
+func (state *anthropicSSEState) decode(line string) (serverSentEvent, bool) {
+	if line == "" {
+		return state.flush()
+	}
+	state.arena = append(state.arena, line)
+	if strings.HasPrefix(line, ":") {
+		return serverSentEvent{}, false
+	}
+	field, value, found := strings.Cut(line, ":")
+	if !found {
+		value = ""
+	}
+	value = strings.TrimPrefix(value, " ")
+	switch field {
+	case "event":
+		state.event = value
+	case "data":
+		state.data = append(state.data, value)
+	}
+	return serverSentEvent{}, false
+}
+
+// webTextDecoder is a TextDecoder with the default UTF-8 label and ignoreBOM false, called with {stream: true} per chunk and once without options at the end.
+type webTextDecoder struct {
+	pending []byte
+	started bool
+}
+
+func (decoder *webTextDecoder) decode(data []byte, stream bool) string {
+	if text, ok := decoder.decodeValid(data, stream); ok {
+		return string(text)
+	}
+	return string(decoder.decodeAppend(nil, data, stream))
+}
+
+// decodeTo appends the decoded text of data to dst.
+func (decoder *webTextDecoder) decodeTo(dst, data []byte, stream bool) []byte {
+	if text, ok := decoder.decodeValid(data, stream); ok {
+		return append(dst, text...)
+	}
+	return decoder.decodeAppend(dst, data, stream)
+}
+
+// decodeValid decodes data when no sequence is pending and data is well-formed UTF-8, up to an incomplete sequence at its end that a streaming call keeps: the text is then data itself, without a leading byte order mark. ok is false for any other data, which decodeAppend decodes rune by rune.
+func (decoder *webTextDecoder) decodeValid(data []byte, stream bool) (text []byte, ok bool) {
+	if len(decoder.pending) > 0 {
+		return nil, false
+	}
+	cut := len(data)
+	if stream {
+		cut -= incompleteUTF8Tail(data)
+	}
+	if !utf8.Valid(data[:cut]) {
+		return nil, false
+	}
+	text = data[:cut]
+	if cut < len(data) {
+		decoder.pending = append([]byte(nil), data[cut:]...)
+	}
+	if cut > 0 && !decoder.started {
+		decoder.started = true
+		text = bytes.TrimPrefix(text, utf8BOM)
+	}
+	return text, true
+}
+
+// incompleteUTF8Tail is the length of the sequence at the end of data that is well-formed so far but incomplete.
+func incompleteUTF8Tail(data []byte) int {
+	for i := len(data) - 1; i >= 0 && i >= len(data)-utf8.UTFMax+1; i-- {
+		if data[i]&0xc0 != 0x80 {
+			if utf8.FullRune(data[i:]) {
+				return 0
+			}
+			return len(data) - i
+		}
+	}
+	return 0
+}
+
+func (decoder *webTextDecoder) decodeAppend(text, data []byte, stream bool) []byte {
+	data = append(decoder.pending, data...)
+	decoder.pending = nil
+	for len(data) > 0 {
+		r, size := utf8.DecodeRune(data)
+		if r == utf8.RuneError && size == 1 {
+			if stream && !utf8.FullRune(data) {
+				decoder.pending = append([]byte(nil), data...)
+				break
+			}
+			// A maximal subpart of an ill-formed sequence becomes one replacement character.
+			text = utf8.AppendRune(text, utf8.RuneError)
+			data = data[openAIInvalidUTF8Prefix(data):]
+			decoder.started = true
+			continue
+		}
+		wasStarted := decoder.started
+		decoder.started = true
+		data = data[size:]
+		if !wasStarted && r == '\uFEFF' {
+			continue
+		}
+		text = utf8.AppendRune(text, r)
+	}
+	return text
+}
+
+// anthropicSSEReader is iterateSseMessages. Its events are computed when a chunk arrives and yielded one per next(); the generator's internal state has no observable effect between yields.
+type anthropicSSEReader struct {
+	ctx     context.Context
+	source  openAIStreamChunkReader
+	suspend func()
+
+	decoder webTextDecoder
+	state   anthropicSSEState
+	// buffer is the decoded text after the last line consumed; its first scanned bytes hold no line end that can be consumed yet.
+	buffer  []byte
+	scanned int
+	queue   []serverSentEvent
+	readErr error
+	ended   bool
+	closed  bool
+	// delegating is true while iterateSseMessages is suspended inside `yield* sse.push(value)`
+	// or `yield* sse.end()` (anthropic-messages.ts, Pi da7e26cc8). Resuming out of the sync
+	// iterator adds one AsyncGeneratorYield await per element and one final done-step await
+	// when the delegated array finishes.
+	delegating bool
+}
+
+// anthropicLineBufferReuse is the largest line buffer the reader keeps once its lines are consumed.
+const anthropicLineBufferReuse = 64 << 10
+
+// anthropicConsumeLine is consumeLine. pig divergence (D121): a carriage return at the end of the buffer waits for the next chunk unless the stream has ended, because Pi ends the line there and the line feed that follows flushes the record without its data (pi-mono #10390).
+func anthropicConsumeLine(text string, final bool) (line, rest string, ok bool) {
+	index := strings.IndexAny(text, "\r\n")
+	if index < 0 {
+		return "", "", false
+	}
+	next := index + 1
+	if !final && text[index] == '\r' && next == len(text) {
+		return "", "", false
+	}
+	if text[index] == '\r' && next < len(text) && text[next] == '\n' {
+		next++
+	}
+	return text[:index], text[next:], true
+}
+
+// drainLines applies consumeLine until it finds no line. The text up to the last line end that consumeLine would take becomes one string whose lines are substrings, so a line that spans many chunks is copied once and only the bytes of each new chunk are searched.
+func (reader *anthropicSSEReader) drainLines(final bool) {
+	buffer := reader.buffer
+	search := buffer
+	if !final && len(buffer) > 0 && buffer[len(buffer)-1] == '\r' {
+		// anthropicConsumeLine does not take a carriage return that ends the buffer before the stream ends (D121).
+		search = buffer[:len(buffer)-1]
+	}
+	if last := bytes.LastIndexAny(search[reader.scanned:], "\r\n"); last >= 0 {
+		consumed := reader.scanned + last + 1
+		segment := string(buffer[:consumed])
+		// Every line of the segment, and the unterminated one of a final chunk, goes into the state's arena.
+		reader.state.reserveLines(strings.Count(segment, "\n") + strings.Count(segment, "\r") + 2)
+		if remainder := buffer[consumed:]; len(remainder) > 0 || cap(buffer) <= anthropicLineBufferReuse {
+			reader.buffer = append(reader.buffer[:0], remainder...)
+		} else {
+			reader.buffer = nil
+		}
+		// Every line end in segment is decided: the byte after a carriage return inside it is known.
+		for line, rest, ok := anthropicConsumeLine(segment, true); ok; line, rest, ok = anthropicConsumeLine(rest, true) {
+			if event, ok := reader.state.decode(line); ok {
+				reader.queue = append(reader.queue, event)
+			}
+		}
+	}
+	// What is left holds no line end, except a carriage return at its end that the next chunk decides.
+	reader.scanned = len(reader.buffer)
+	if reader.scanned > 0 && reader.buffer[reader.scanned-1] == '\r' {
+		reader.scanned--
+	}
+	if !final {
+		return
+	}
+	if len(reader.buffer) > 0 {
+		if event, ok := reader.state.decode(string(reader.buffer)); ok {
+			reader.queue = append(reader.queue, event)
+		}
+	}
+	if event, ok := reader.state.flush(); ok {
+		reader.queue = append(reader.queue, event)
+	}
+}
+
+// next is one call of iterateSseMessages().next(): an event (its yield awaits the value), completion, or a thrown error.
+//
+//perf:hot
+func (reader *anthropicSSEReader) next() (serverSentEvent, bool, error) {
+	for {
+		if len(reader.queue) > 0 {
+			event := reader.queue[0]
+			reader.queue[0] = serverSentEvent{}
+			reader.queue = reader.queue[1:]
+			// `yield* sse.push(value)` / `yield* sse.end()` wraps the sync array iterator via
+			// AsyncFromSyncIterator: one await for the delegated step's promise adoption, plus
+			// AsyncGeneratorYield's await of the yielded value (anthropic-messages.ts, Pi da7e26cc8).
+			reader.suspend()
+			reader.suspend()
+			reader.delegating = true
+			return event, true, nil
+		}
+		if reader.delegating {
+			// Exhausting the delegated sync array iterator performs one final async-from-sync step
+			// before iterateSseMessages resumes after `yield*`.
+			reader.delegating = false
+			reader.suspend()
+		}
+		if reader.ended || reader.closed {
+			reader.closed = true
+			return serverSentEvent{}, false, nil
+		}
+		if reader.ctx.Err() != nil {
+			reader.closed = true
+			return serverSentEvent{}, false, errAnthropicRequestAborted // anthropic-messages.ts:422-424
+		}
+		var data []byte
+		var err error
+		if reader.readErr != nil {
+			err, reader.readErr = reader.readErr, nil
+		} else {
+			data, err = reader.source.ReadChunk() // anthropic-messages.ts:426 `await reader.read()`
+		}
+		if len(data) > 0 && err != nil {
+			reader.readErr = err
+			err = nil
+		}
+		switch {
+		case err == nil:
+			reader.buffer = reader.decoder.decodeTo(reader.buffer, data, true)
+			reader.drainLines(false)
+			if len(reader.queue) == 0 {
+				// `yield* sse.push(value)` on an empty array still awaits the sync iterator's done step.
+				reader.suspend()
+			}
+		case errors.Is(err, io.EOF):
+			reader.buffer = reader.decoder.decodeTo(reader.buffer, nil, false)
+			reader.drainLines(true)
+			reader.ended = true
+			if len(reader.queue) == 0 {
+				// `yield* sse.end()` on an empty array creates the AsyncFromSyncIterator wrapper
+				// and awaits its done step (two promise reactions in Node 24 V8).
+				reader.suspend()
+				reader.suspend()
+			}
+		default:
+			reader.closed = true
+			return serverSentEvent{}, false, err
+		}
+	}
+}
+
+// close is the return() the consumer's AsyncIteratorClose calls on a generator suspended at a yield: the return value is awaited before the finally block runs (anthropic-messages.ts:466 `reader.releaseLock()`).
+func (reader *anthropicSSEReader) close() {
+	if reader.closed {
+		return
+	}
+	reader.closed = true
+	if reader.delegating {
+		// AsyncIteratorClose on `yield*` forwards return() to the sync iterator wrapper before
+		// awaiting the outer generator's return value.
+		reader.delegating = false
+		reader.suspend()
+	}
+	reader.suspend()
+}
+
+// anthropicMessageEvents is ANTHROPIC_MESSAGE_EVENTS.
+var anthropicMessageEvents = map[string]bool{
+	"message_start": true, "message_delta": true, "message_stop": true,
+	"content_block_start": true, "content_block_delta": true, "content_block_stop": true,
+}
+
+// anthropicEventReader is iterateAnthropicEvents over anthropicSSEReader, consumed by stream()'s for-await.
+type anthropicEventReader struct {
+	sse     *anthropicSSEReader
+	suspend func()
+
+	sawMessageStart bool
+	sawMessageEnd   bool
+	finished        bool
+}
+
+func newAnthropicEventReader(ctx context.Context, source openAIStreamChunkReader, suspend func()) *anthropicEventReader {
+	return &anthropicEventReader{
+		sse:     &anthropicSSEReader{ctx: ctx, source: source, suspend: suspend},
+		suspend: suspend,
+	}
+}
+
+// anthropicStreamEvent is a parsed record of iterateAnthropicEvents: its SSE record, the JSON text that parsed (repaired when the original did not), and the parsed value's type, which every consumer dispatches on. Type is empty when the value has no string type member.
+type anthropicStreamEvent struct {
+	serverSentEvent
+	JSON string
+	Type string
+	// valid reports that encoding/json accepts JSON (json.Valid); see anthropicParseJSON.
+	valid bool
+}
+
+// next is one iteration of stream()'s `for await (const event of iterateAnthropicEvents(...))`: it includes the reactions from the generator chain and the loop's own await of the result (anthropic-messages.ts:601).
+//
+//perf:hot
+func (reader *anthropicEventReader) next() (anthropicStreamEvent, bool, error) {
+	event, ok, err := reader.generate()
+	reader.suspend() // The provider's for-await awaits iterateAnthropicEvents().next().
+	if err != nil || !ok {
+		reader.finished = true
+	}
+	return event, ok, err
+}
+
+func (reader *anthropicEventReader) generate() (anthropicStreamEvent, bool, error) {
+	if reader.finished {
+		return anthropicStreamEvent{}, false, nil
+	}
+	for {
+		sse, ok, err := reader.sse.next()
+		reader.suspend() // `for await (const sse of iterateSseMessages(...))` awaits next() (anthropic-messages.ts:481).
+		if err != nil {
+			return anthropicStreamEvent{}, false, err // A throwing iterator is not closed.
+		}
+		if !ok {
+			break
+		}
+		if sse.Event == "error" {
+			reader.closeSSE()
+			return anthropicStreamEvent{}, false, errors.New(sse.Data)
+		}
+		if !anthropicMessageEvents[sse.Event] {
+			continue
+		}
+		text, valid, err := anthropicParseJSON(sse.Data)
+		var eventType string
+		if err == nil {
+			eventType, err = anthropicRecordType(text)
+		}
+		if err != nil {
+			reader.closeSSE()
+			return anthropicStreamEvent{}, false, &anthropicSSEParseError{sse: sse, cause: err}
+		}
+		// The SSE event name only admits the record; the parsed value's type decides what it is (anthropic-messages.ts:552-556).
+		switch eventType {
+		case "message_start":
+			reader.sawMessageStart = true
+		case "message_stop":
+			reader.sawMessageEnd = true
+		}
+		reader.suspend() // `yield event` awaits its operand (anthropic-messages.ts:497).
+		return anthropicStreamEvent{serverSentEvent: sse, JSON: text, Type: eventType, valid: valid}, true, nil
+	}
+	if reader.sawMessageStart && !reader.sawMessageEnd {
+		return anthropicStreamEvent{}, false, errors.New("Anthropic stream ended before message_stop")
+	}
+	return anthropicStreamEvent{}, false, nil
+}
+
+// closeSSE is AsyncIteratorClose on the SSE generator: it awaits the generator's return() promise.
+func (reader *anthropicEventReader) closeSSE() {
+	reader.sse.close()
+	reader.suspend()
+}
+
+// close is AsyncIteratorClose on this generator after the provider's loop body threw: return() resumes the suspended yield with an awaited return value, closes the inner iterator, and the loop awaits the returned promise.
+func (reader *anthropicEventReader) close() {
+	if reader.finished {
+		return
+	}
+	reader.finished = true
+	reader.suspend()
+	reader.closeSSE()
+	reader.suspend()
+}
+
+// anthropicRecordType is `event.type` for the provider's switch (anthropic-messages.ts:551-556): reading a member of null throws, and any other value gives anthropicEventType's answer.
+func anthropicRecordType(text string) (string, error) {
+	if strings.TrimSpace(text) == "null" {
+		return "", errors.New("Cannot read properties of null (reading 'type')")
+	}
+	return anthropicEventType(text), nil
+}
+
+type anthropicSSEParseError struct {
+	sse   serverSentEvent
+	cause error
+}
+
+func (err *anthropicSSEParseError) Error() string {
+	return "Could not parse Anthropic SSE event " + err.sse.Event + ": " + err.cause.Error() + "; data=" + err.sse.Data + "; raw=" + strings.Join(err.sse.Raw, `\n`)
+}
+
+func (err *anthropicSSEParseError) Unwrap() error { return err.cause }
+
+// anthropicParseJSON is parseJsonWithRepair (packages/ai/src/utils/json-parse.ts:85-95): it returns the text that parses, repaired when the original does not, or V8's JSON.parse message for the text that was last tried. valid reports that encoding/json also accepts the returned text (json.Valid); JSON.parse accepts text it rejects, such as nesting deeper than its limit.
+func anthropicParseJSON(data string) (text string, valid bool, err error) {
+	if jsonwire.Valid(data) {
+		return data, true, nil
+	}
+	err = jsonparse.Validate([]byte(data))
+	if err == nil {
+		return data, false, nil
+	}
+	repaired := repairJSON(data)
+	if repaired == data {
+		return "", false, err
+	}
+	if jsonwire.Valid(repaired) {
+		return repaired, true, nil
+	}
+	if err := jsonparse.Validate([]byte(repaired)); err != nil {
+		return "", false, err
+	}
+	return repaired, false, nil
+}
+
+// anthropicEventType is `event.type` of a parsed, non-null event when it is a string, and "" otherwise (anthropic-messages.ts:551-556). It walks the top-level members of the already validated JSON without allocating for an ordinary event: the member name is matched exactly and the last duplicate wins, as in JSON.parse (encoding/json would also match a case variant such as "TYPE").
+func anthropicEventType(parsed string) string {
+	i := anthropicSkipSpace(parsed, 0)
+	if i >= len(parsed) || parsed[i] != '{' {
+		return ""
+	}
+	value := ""
+	for i = anthropicSkipSpace(parsed, i+1); i < len(parsed) && parsed[i] == '"'; {
+		end, escaped := anthropicStringEnd(parsed, i)
+		key := parsed[i+1 : end-1]
+		if escaped {
+			var decoded string
+			if json.Unmarshal(jsonwire.Bytes(parsed[i:end]), &decoded) != nil {
+				return ""
+			}
+			key = decoded
+		}
+		i = anthropicSkipSpace(parsed, end)
+		if i >= len(parsed) || parsed[i] != ':' {
+			return ""
+		}
+		start := anthropicSkipSpace(parsed, i+1)
+		i = anthropicValueEnd(parsed, start)
+		if key == "type" {
+			value = parsed[start:i]
+		}
+		i = anthropicSkipSpace(parsed, i)
+		if i >= len(parsed) || parsed[i] != ',' {
+			break
+		}
+		i = anthropicSkipSpace(parsed, i+1)
+	}
+	//portlint:allow utf16units the byte length only checks that the raw JSON token holds two quote bytes
+	if len(value) < 2 || value[0] != '"' {
+		return ""
+	}
+	if !strings.ContainsRune(value, '\\') {
+		return value[1 : len(value)-1]
+	}
+	var eventType string
+	_ = json.Unmarshal(jsonwire.Bytes(value), &eventType)
+	return eventType
+}
+
+func anthropicSkipSpace(data string, i int) int {
+	for i < len(data) && (data[i] == ' ' || data[i] == '\t' || data[i] == '\n' || data[i] == '\r') {
+		i++
+	}
+	return i
+}
+
+// anthropicStringEnd returns the index after the string that starts at data[start], and whether it holds an escape.
+func anthropicStringEnd(data string, start int) (int, bool) {
+	escaped := false
+	for i := start + 1; i < len(data); i++ {
+		switch data[i] {
+		case '\\':
+			escaped = true
+			i++
+		case '"':
+			return i + 1, escaped
+		}
+	}
+	return len(data), escaped
+}
+
+// anthropicValueEnd returns the index after the JSON value that starts at data[start].
+func anthropicValueEnd(data string, start int) int {
+	depth := 0
+	for i := start; i < len(data); i++ {
+		switch c := data[i]; c {
+		case '"':
+			i, _ = anthropicStringEnd(data, i)
+			if depth == 0 {
+				return i
+			}
+			i--
+		case '{', '[':
+			depth++
+		case '}', ']':
+			if depth == 0 {
+				return i
+			}
+			depth--
+			if depth == 0 {
+				return i + 1
+			}
+		case ',', ' ', '\t', '\n', '\r':
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return len(data)
+}
+
+// webTextBytes is `await response.text()` over the body bytes (fetchBodyText). Well-formed text without a leading byte order mark is returned as is.
+func webTextBytes(body []byte) []byte {
+	if utf8.Valid(body) && !bytes.HasPrefix(body, utf8BOM) {
+		return body
+	}
+	return []byte(fetchBodyText(body))
+}
+
+// readWebText reads a response body to its end as `response.text()` decodes it.
+func readWebText(body io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(body)
+	return webTextBytes(data), err
+}
+
+// anthStartInput is the input member of a content_block_start record, read as JSON.parse reads it. encoding/json refuses a number out of float64 range
+// where an interface is wanted and ends the turn; JSON.parse reads it as an infinity, which the stream keeps in the call's arguments until the streamed
+// text replaces them at content_block_stop (anthropic-messages.ts:659-674, :743-747).
+type anthStartInput struct{ value any }
+
+func (input *anthStartInput) UnmarshalJSON(data []byte) error {
+	value, ok := jsonParseValue(string(data))
+	if !ok {
+		return errors.New("invalid JSON in a tool_use input")
+	}
+	input.value = value
+	return nil
 }

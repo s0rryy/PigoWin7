@@ -194,12 +194,6 @@ func (m *InteractiveMode) reportLoginBlocked(providerName string) func() {
 func (m *InteractiveMode) runOAuthLogin(loginCtx context.Context, loginProvider tui.OAuthProvider) error {
 	provider := loginProvider.ID
 	switch provider {
-	case "github-copilot":
-		defer m.reportLoginBlocked(loginProvider.Name)()
-		return m.runLoginGitHubCopilotDialog(loginCtx)
-	case "openai-codex":
-		defer m.reportLoginBlocked(loginProvider.Name)()
-		return m.runLoginOpenAICodex(loginCtx)
 	default:
 		oauthProvider, ok := m.lookupOAuthProvider(provider)
 		if !ok {
@@ -394,7 +388,7 @@ func (m *InteractiveMode) runLoginRegisteredOAuth(loginCtx context.Context, prov
 			dlg.ShowAuth(info.URL, info.Instructions)
 			target := tui.LoginBrowserTarget(info.URL)
 			notify()
-			if target != "" && !parityHarnessEnabled() {
+			if target != "" && true {
 				_ = openBrowser(target)
 			}
 		},
@@ -553,211 +547,6 @@ func (r *loginRejection) outcome(dlg *tui.LoginDialogComponent, providerName str
 	return fmt.Errorf("Failed to login to %s: %w", providerName, err)
 }
 
-// loginOpenAICodex is the Codex flow runLoginOpenAICodex starts; tests replace it to observe the callbacks.
-var loginOpenAICodex = ai.LoginOpenAICodex
-
-// runLoginOpenAICodex runs the OpenAI Codex (ChatGPT) OAuth flow.
-// Mirrors upstream openai-codex.ts login(), which first presents a method
-// selector (browser vs device-code) via onSelect, then runs the chosen flow.
-// The browser path uses the PKCE + localhost callback dialog; the device-code
-// path (RFC 8628) shows the user code while polling.
-func (m *InteractiveMode) runLoginOpenAICodex(loginCtx context.Context) error {
-	previousModel := m.opts.Model
-	// Method selector, matching upstream openai-codex.ts login()'s onSelect call.
-	methodSel := tui.NewExtensionSelectorComponent("Select OpenAI Codex login method:", []string{
-		"Browser login (default)",
-		"Device code login (headless)",
-	}, nil, nil)
-	methodIdx, methodOK := m.runEditorSlotExtensionSelector(methodSel)
-	if !methodOK {
-		return errLoginCancelled
-	}
-	loginMethod := ai.OpenAICodexBrowserLoginMethod
-	if methodIdx == 1 {
-		loginMethod = ai.OpenAICodexDeviceCodeLoginMethod
-	}
-
-	auth, err := ai.NewAuthStorage(filepath.Join(m.opts.AgentDir, "auth.json"))
-	if err != nil {
-		return fmt.Errorf("auth storage: %w", err)
-	}
-
-	loginCtx, loginCancel := context.WithCancel(loginCtx)
-	dlg := m.newLoginDialog(buildAuthProviderName("openai-codex"), loginCancel)
-	renderNotify := make(chan struct{}, 16)
-	notify := func() {
-		select {
-		case renderNotify <- struct{}{}:
-		default:
-		}
-	}
-
-	cb := ai.OAuthLoginCallbacks{
-		GetDeviceID: m.loginDeviceID,
-		OnSelect: func(ai.OAuthSelectPrompt) (string, error) {
-			return loginMethod, nil
-		},
-		OnDeviceCode: func(info ai.OAuthDeviceCodeInfo) {
-			showDeviceCode(dlg, tui.OAuthDeviceCodeInfo{UserCode: info.UserCode, VerificationURI: info.VerificationURI, OpenBrowserOnConfirm: info.OpenBrowserOnConfirm, CopyCodeOnConfirm: info.CopyCodeOnConfirm, IntervalSeconds: info.IntervalSeconds, ExpiresInSeconds: info.ExpiresInSeconds})
-			notify()
-		},
-		OnAuth: func(info ai.OAuthAuthInfo) {
-			dlg.ShowAuth(info.URL, info.Instructions)
-			target := tui.LoginBrowserTarget(info.URL)
-			notify()
-			if target != "" && !parityHarnessEnabled() {
-				_ = openBrowser(target)
-			}
-		},
-		OnManualCodeInput: func() (string, error) {
-			ch := dlg.ShowManualInput("Paste redirect URL below, or complete login in browser:")
-			notify()
-			return awaitLoginDialogInput(context.Background(), loginCtx, ch)
-		},
-		// Pi shows a flow's own manual_code message (interactive-mode.ts:6207-6208).
-		OnManualCodePromptContext: func(ctx context.Context, value ai.AuthManualCodePrompt) (string, error) {
-			ch := dlg.ShowManualInput(value.Message)
-			notify()
-			return awaitLoginDialogInput(ctx, loginCtx, ch)
-		},
-		OnProgress: func(msg string) {
-			dlg.ShowProgress(msg)
-			notify()
-		},
-	}
-
-	var rejection loginRejection
-	go func() {
-		defer loginCancel()
-
-		cred, err := loginOpenAICodex(loginCtx, cb)
-		if err != nil {
-			if loginCtx.Err() == nil {
-				rejection.reject(dlg, err)
-				notify()
-			}
-			return
-		}
-
-		codexCred, err := ai.CredentialFromOAuth(cred)
-		if err == nil {
-			err = saveLoginCredential(loginCtx, auth, "openai-codex", codexCred)
-		}
-		if err != nil {
-			rejection.reject(dlg, err)
-			notify()
-			return
-		}
-
-		if m.opts.ModelRegistry != nil {
-			m.opts.ModelRegistry.Refresh()
-		}
-		dlg.Success()
-		notify()
-	}()
-
-	ok := m.runEditorSlotLoginDialog(dlg, renderNotify)
-	// Back on the main input-loop goroutine (dialog closed). Apply post-login UI
-	// here rather than from the login goroutine: during the dialog the main
-	// goroutine ran runEditorSlotLoginDialog's own loop, not the inputLoop
-	// select, so it did not drain uiTaskCh and a runOnMain post would deadlock.
-	// ok is true only when the goroutine reached dlg.Success() or rejected the login.
-	if err := rejection.outcome(dlg, buildAuthProviderName("openai-codex")); err != nil {
-		return err
-	}
-	if !ok {
-		return nil
-	}
-	if m.synchronizeLoginCredential(m.loginContext(), "openai-codex", buildAuthProviderName("openai-codex"), ai.CredentialOAuth, dlg.Redact) {
-		return nil
-	}
-	m.completeProviderAuthentication("openai-codex", buildAuthProviderName("openai-codex"), ai.CredentialOAuth, previousModel, auth.Path(), dlg.Redact)
-	return nil
-}
-
-// runLoginGitHubCopilotDialog runs the GitHub Copilot login flow in the editor slot.
-func (m *InteractiveMode) runLoginGitHubCopilotDialog(loginCtx context.Context) error {
-	previousModel := m.opts.Model
-	auth, err := ai.NewAuthStorage(filepath.Join(m.opts.AgentDir, "auth.json"))
-	if err != nil {
-		return fmt.Errorf("auth storage: %w", err)
-	}
-
-	loginCtx, loginCancel := context.WithCancel(loginCtx)
-	dlg := m.newLoginDialog(buildAuthProviderName("github-copilot"), loginCancel)
-	renderNotify := make(chan struct{}, 16)
-	notify := func() {
-		select {
-		case renderNotify <- struct{}{}:
-		default:
-		}
-	}
-
-	cb := ai.CopilotLoginCallbacks{
-		OnPrompt: func(promptCtx context.Context) (string, error) {
-			ch := dlg.ShowPrompt("GitHub Enterprise URL/domain (blank for github.com)", "company.ghe.com")
-			notify()
-			select {
-			case v, ok := <-ch:
-				if !ok {
-					return "", fmt.Errorf("Login cancelled")
-				}
-				return v, nil
-			case <-promptCtx.Done():
-				return "", promptCtx.Err()
-			case <-loginCtx.Done():
-				return "", loginCtx.Err()
-			}
-		},
-		OnAuth: func(verificationURL, userCode string) {
-			showDeviceCode(dlg, tui.OAuthDeviceCodeInfo{UserCode: userCode, VerificationURI: verificationURL})
-			notify()
-		},
-		OnProgress: func(msg string) {
-			dlg.ShowProgress(msg)
-			notify()
-		},
-	}
-
-	var rejection loginRejection
-	go func() {
-		defer loginCancel()
-
-		cred, err := loginGitHubCopilotForParity(loginCtx, cb)
-		if err != nil {
-			if loginCtx.Err() == nil {
-				rejection.reject(dlg, err)
-				notify()
-			}
-			return
-		}
-
-		if err := saveLoginCredential(loginCtx, auth, "github-copilot", cred); err != nil {
-			rejection.reject(dlg, err)
-			notify()
-			return
-		}
-		if m.opts.ModelRegistry != nil {
-			m.opts.ModelRegistry.Refresh()
-		}
-		dlg.Success()
-		notify()
-	}()
-
-	ok := m.runEditorSlotLoginDialog(dlg, renderNotify)
-	if err := rejection.outcome(dlg, buildAuthProviderName("github-copilot")); err != nil {
-		return err
-	}
-	if !ok {
-		return nil
-	}
-	if m.synchronizeLoginCredential(m.loginContext(), "github-copilot", buildAuthProviderName("github-copilot"), ai.CredentialOAuth, dlg.Redact) {
-		return nil
-	}
-	m.completeProviderAuthentication("github-copilot", buildAuthProviderName("github-copilot"), ai.CredentialOAuth, previousModel, auth.Path(), dlg.Redact)
-	return nil
-}
-
 // runOAuthLogout removes stored OAuth credentials for a provider.
 // Mirrors upstream showOAuthSelector logout branch (interactive-mode.ts:4296-4308).
 func (m *InteractiveMode) runOAuthLogout(ctx context.Context, provider string) error {
@@ -904,7 +693,7 @@ func notifyAuthDialog(dlg *tui.LoginDialogComponent, event ai.AuthEvent) {
 	switch e := event.(type) {
 	case ai.AuthURLEvent:
 		dlg.ShowAuth(e.URL, e.Instructions)
-		if target := tui.LoginBrowserTarget(e.URL); target != "" && !parityHarnessEnabled() {
+		if target := tui.LoginBrowserTarget(e.URL); target != "" && true {
 			_ = openBrowser(target)
 		}
 	case ai.AuthDeviceCodeEvent:

@@ -4,3 +4,6 @@
 /.pig/
 *.exe
 !testdata/**/*.exe
+!test/win7/vm/fixtures/bin/*.exe
+/test/win7/vm/runs/
+/test/win7/vm/config.local.ps1

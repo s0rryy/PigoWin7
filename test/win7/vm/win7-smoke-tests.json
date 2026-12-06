@@ -1,0 +1,40 @@
+{
+  "tests": [
+    {
+      "name": "version",
+      "command": "\"%PIG%\" --version",
+      "expectExit": 0,
+      "expectContains": ["1.7.0"]
+    },
+    {
+      "name": "help",
+      "command": "\"%PIG%\" --help",
+      "expectExit": 0,
+      "expectContains": ["--print"]
+    },
+    {
+      "name": "list",
+      "command": "\"%PIG%\" list",
+      "expectExit": 0
+    },
+    {
+      "name": "print-mode",
+      "command": "\"%PIG%\" -p hello",
+      "expectExit": null,
+      "expectNotContains": ["panic"]
+    },
+    {
+      "name": "auth-check",
+      "command": "\"%PIG%\" auth check --provider openai",
+      "expectExit": null
+    },
+    {
+      "name": "config-home",
+      "command": "\"%PIG%\" auth check --provider openai",
+      "env": {
+        "PIG_HOME": "C:\\Users\\Public\\pigtest\\home"
+      },
+      "expectExit": null
+    }
+  ]
+}

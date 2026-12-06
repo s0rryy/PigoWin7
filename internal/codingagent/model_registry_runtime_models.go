@@ -2,7 +2,6 @@ package codingagent
 
 import (
 	"github.com/MichaelKinsy/PiG/ai"
-	compat "github.com/MichaelKinsy/PiG/internal/compat"
 )
 
 // RuntimeModels returns composed selection metadata without resolving request authentication or copying unused request capabilities.
@@ -15,8 +14,7 @@ func (r *ModelRegistry) RuntimeModels() []RuntimeModel {
 		if overlays[i] = r.hasModelDataOverlay(id); overlays[i] {
 			builtins += len(builtinChatCatalog(id))
 		} else {
-			catalog, listing := builtinChatCatalogListing(id)
-			builtins += compat.Max(len(catalog), len(listing))
+			builtins += len(builtinChatCatalog(id))
 		}
 	}
 	result := make([]RuntimeModel, 0, builtins)
@@ -28,19 +26,10 @@ func (r *ModelRegistry) RuntimeModels() []RuntimeModel {
 			continue
 		}
 		// Unmodified built-ins already contain every field the model resolver reads. Preserve fresh header ownership without materializing the request-only fields of ai.Model.
-		catalog, listing := builtinChatCatalogListing(id)
-		if listing == nil {
-			for n := range catalog {
-				model := &catalog[n]
-				result = append(result, RuntimeModel{Provider: model.Provider, ID: model.ID, Name: model.DisplayName, Reasoning: model.Reasoning, Headers: ai.ProviderHeadersFromStrings(model.Headers)})
-			}
-			continue
-		}
-		// pig divergence (D199): OpenRouter's routing variants follow their model, as they do in the composed catalog. The listing holds each one's id and name, and a variant repeats its model's provider, reasoning and headers, so no variant is built here.
-		for n := range listing {
-			listed := &listing[n]
-			model := &catalog[listed.Base]
-			result = append(result, RuntimeModel{Provider: model.Provider, ID: listed.ID, Name: listed.Name, Reasoning: model.Reasoning, Headers: ai.ProviderHeadersFromStrings(model.Headers)})
+		catalog := builtinChatCatalog(id)
+		for n := range catalog {
+			model := &catalog[n]
+			result = append(result, RuntimeModel{Provider: model.Provider, ID: model.ID, Name: model.DisplayName, Reasoning: model.Reasoning, Headers: ai.ProviderHeadersFromStrings(model.Headers)})
 		}
 	}
 	return result

@@ -1,0 +1,3 @@
+# Copy this file to config.local.ps1. Do not commit the real file.
+$env:WIN7_USER = 'pigtest'
+$env:WIN7_PASS = 'change-me'

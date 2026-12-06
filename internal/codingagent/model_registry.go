@@ -767,12 +767,6 @@ func (r *ModelRegistry) ResolveRemoteCatalogModel(providerID, modelID string) (M
 	}
 	carried := carriedID(modelID)
 	if !carried {
-		// pig divergence (D199): an OpenRouter routing variant reads every property from its base model, so the overlay's record of the base is the variant's record; GetProviderModelDataByID derives it.
-		if base, _, variant := ai.OpenRouterRoutingVariant(providerID, modelID); variant {
-			carried = carriedID(base)
-		}
-	}
-	if !carried {
 		return ModelEntry{}, false
 	}
 	model := r.GetProviderModelDataByID(providerID, modelID)

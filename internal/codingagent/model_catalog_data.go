@@ -35,8 +35,7 @@ func (r *ModelRegistry) GetProviderModelData(id string) []*ai.Model {
 			chatOverlay := slices.DeleteFunc(overlay, func(model ai.AnyModel) bool { return !ai.IsModelType(model, ai.ModelTypeChat) })
 			merged := mergeRemoteCatalogModels(ai.AnyModels(baseline), chatOverlay)
 			if r.remoteOverlayReplaces(id) {
-				// pig divergence (D199): the saved list replaces the bundled one, so OpenRouter's routing variants are derived from it, as they are from the bundled models.
-				merged = ai.WithOpenRouterRoutingVariantModels(chatOverlay)
+				merged = chatOverlay
 			}
 			baseline = baseline[:0:0]
 			for _, model := range merged {
@@ -115,12 +114,6 @@ func (r *ModelRegistry) GetProviderModelDataByID(id, modelID string) *ai.Model {
 				return generated.ToModel()
 			}
 		}
-		// pig divergence (D199): an OpenRouter routing variant is derived from its base model, not read from the bundled list.
-		if _, _, variant := ai.OpenRouterRoutingVariant(id, modelID); variant {
-			if generated, ok := ai.LookupModelExact(id + "/" + modelID); ok && len(ai.OfferedGeneratedModels([]ai.GeneratedModel{*generated})) == 1 {
-				return generated.ToModel()
-			}
-		}
 		return nil
 	}
 	if r.GetProvider(id) != nil {
@@ -170,37 +163,20 @@ func (r *ModelRegistry) GetAllModelData() []*ai.Model {
 // (Generated) and, for an OpenRouter routing variant, by the listing's name for it (Listed): Entry is the entry whose ToModel is the model
 // GetAllModelData lists. Any other provider's model is that model (Model).
 type ModelDataSource struct {
-	// Generated is the catalog entry of a plain bundled catalog's model, or the entry a routing variant is derived from.
+	// Generated is the catalog entry of a plain bundled catalog's model.
 	Generated *ai.GeneratedModel
-	// Listed names a routing variant of Generated; it is nil for Generated itself.
-	Listed *ai.ListedOpenRouterModel
-	Model  *ai.Model
+	Model     *ai.Model
 }
 
 // ID is the id of a plain bundled catalog's model.
-func (s ModelDataSource) ID() string {
-	if s.Listed != nil {
-		return s.Listed.ID
-	}
-	return s.Generated.ID
-}
+func (s ModelDataSource) ID() string { return s.Generated.ID }
 
 // Name is the name of a plain bundled catalog's model.
-func (s ModelDataSource) Name() string {
-	if s.Listed != nil {
-		return s.Listed.Name
-	}
-	return s.Generated.DisplayName
-}
+func (s ModelDataSource) Name() string { return s.Generated.DisplayName }
 
 // Entry is the catalog entry of a plain bundled catalog's model. A routing variant is derived from its model when it is first asked for
 // (ai.HeldOpenRouterVariant), so a caller that keeps few models builds few variants.
-func (s ModelDataSource) Entry() *ai.GeneratedModel {
-	if s.Listed != nil {
-		return ai.HeldOpenRouterVariant(s.Generated, s.Listed.VariantName())
-	}
-	return s.Generated
-}
+func (s ModelDataSource) Entry() *ai.GeneratedModel { return s.Generated }
 
 // GetAllModelDataSources is GetAllModelData for a caller that reads every model's identity and builds few models: it lists the same models,
 // in the same order, without building a plain bundled catalog's models.
@@ -208,27 +184,8 @@ func (r *ModelRegistry) GetAllModelDataSources() []ModelDataSource {
 	var sources []ModelDataSource
 	for _, id := range r.modelProviderIDs() {
 		if r.isPlainGenerated(id) {
-			catalog, listing := builtinChatCatalogListing(id)
-			offered := ai.OfferedGeneratedModels(catalog)
-			switch {
-			case listing == nil:
-				for _, generated := range offered {
-					sources = append(sources, ModelDataSource{Generated: generated})
-				}
-			case len(offered) == len(catalog):
-				// pig divergence (D199): a routing variant is offered when its model is (it repeats the model's API), so the listing names the offered models and no variant is built to list it.
-				for i := range listing {
-					listed := &listing[i]
-					source := ModelDataSource{Generated: &catalog[listed.Base]}
-					if listed.Variant != 0 {
-						source.Listed = listed
-					}
-					sources = append(sources, source)
-				}
-			default:
-				for _, generated := range ai.OfferedGeneratedModels(builtinChatCatalogListed(id)) {
-					sources = append(sources, ModelDataSource{Generated: generated})
-				}
+			for _, generated := range ai.OfferedGeneratedModels(builtinChatCatalog(id)) {
+				sources = append(sources, ModelDataSource{Generated: generated})
 			}
 			continue
 		}

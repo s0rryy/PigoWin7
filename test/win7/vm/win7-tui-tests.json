@@ -1,0 +1,38 @@
+{
+  "cols": 80,
+  "rows": 25,
+  "startupWaitMs": 8000,
+  "steps": [
+    {
+      "name": "welcome",
+      "expect": ["Welcome to PiG", "Pick a sprite", "navigate"]
+    },
+    {
+      "name": "arrow-navigation",
+      "keys": "{DOWN}",
+      "waitMs": 1000,
+      "timeoutSeconds": 4,
+      "expect": ["→ Classic PiG"],
+      "knownFailure": true
+    },
+    {
+      "name": "enter-onboarding",
+      "keys": "{ENTER}",
+      "waitMs": 2000,
+      "expect": []
+    },
+    {
+      "name": "main-screen",
+      "keys": "{ENTER}",
+      "waitMs": 2500,
+      "expect": ["0.0%", "(auto)"],
+      "expectNotContains": ["Pick a sprite"]
+    },
+    {
+      "name": "quit",
+      "keys": "/quit{ENTER}",
+      "waitMs": 1000,
+      "expect": []
+    }
+  ]
+}

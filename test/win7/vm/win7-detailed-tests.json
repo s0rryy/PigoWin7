@@ -1,0 +1,1426 @@
+{
+  "fixtureDirs": [
+    {
+      "host": "..\\testdata\\tools",
+      "guest": "tools"
+    },
+    {
+      "host": "..\\testdata\\tools",
+      "guest": "tools with space"
+    },
+    {
+      "host": "..\\testdata\\cli",
+      "guest": "cli\\testdata"
+    },
+    {
+      "host": "..\\testdata\\retry-pig-agent",
+      "guest": "retry\\retry-pig-agent"
+    },
+    {
+      "host": "..\\testdata\\clipboard",
+      "guest": "clipboard\\testdata"
+    },
+    {
+      "host": "..\\testdata\\yaml-prompts",
+      "guest": "slash\\testdata\\yaml-prompts"
+    },
+    {
+      "host": "fixtures\\bin",
+      "guest": "bin"
+    },
+    {
+      "host": "..\\testdata\\model-fallback",
+      "guest": "fallback-print\\model-fallback"
+    },
+    {
+      "host": "..\\testdata\\model-fallback",
+      "guest": "fallback-json\\model-fallback"
+    },
+    {
+      "host": "..\\testdata\\rpc",
+      "guest": "rpc"
+    }
+  ],
+  "tests": [
+    {
+      "name": "faux01-text",
+      "command": "\"%PIG%\" --no-stdin --no-extensions --model test-faux/faux-1 --print \"What is 20+22?\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-faux01-text",
+        "PI_HOME": "%GUESTDIR%\\home-faux01-text",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-faux01-text",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-faux01-text",
+        "HOME": "%GUESTDIR%\\home-faux01-text",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "42"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "faux02-tool-cycle",
+      "command": "\"%PIG%\" --no-stdin --no-extensions --model test-faux/faux-1 --print \"Run: expr 20 + 22\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-faux02-tool-cycle",
+        "PI_HOME": "%GUESTDIR%\\home-faux02-tool-cycle",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-faux02-tool-cycle",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-faux02-tool-cycle",
+        "HOME": "%GUESTDIR%\\home-faux02-tool-cycle",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "42"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "faux03-error-stop",
+      "command": "\"%PIG%\" --no-stdin --no-extensions --model test-faux/faux-1 --print \"this is unrecognized by faux\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-faux03-error-stop",
+        "PI_HOME": "%GUESTDIR%\\home-faux03-error-stop",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-faux03-error-stop",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-faux03-error-stop",
+        "HOME": "%GUESTDIR%\\home-faux03-error-stop",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 1,
+      "expectContains": [
+        "test-faux: unhandled request"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "faux05-validation-reject",
+      "command": "\"%PIG%\" --no-stdin --no-extensions --model test-faux/faux-1 --print \"Run: bash with invalid args\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-faux05-validation-reject",
+        "PI_HOME": "%GUESTDIR%\\home-faux05-validation-reject",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-faux05-validation-reject",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-faux05-validation-reject",
+        "HOME": "%GUESTDIR%\\home-faux05-validation-reject",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "Validation failed for tool \"bash\":",
+        "  - command: expected string, got array",
+        "\"command\": []"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "faux06-sanitize-control",
+      "command": "\"%PIG%\" --no-stdin --no-extensions --model test-faux/faux-1 --print \"Run: bash control-chars\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-faux06-sanitize-control",
+        "PI_HOME": "%GUESTDIR%\\home-faux06-sanitize-control",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-faux06-sanitize-control",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-faux06-sanitize-control",
+        "HOME": "%GUESTDIR%\\home-faux06-sanitize-control",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "sanitized"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "faux07-parallel-tools",
+      "command": "\"%PIG%\" --no-stdin --no-extensions --model test-faux/faux-1 --print \"Run: parallel reads\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-faux07-parallel-tools",
+        "PI_HOME": "%GUESTDIR%\\home-faux07-parallel-tools",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-faux07-parallel-tools",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-faux07-parallel-tools",
+        "HOME": "%GUESTDIR%\\home-faux07-parallel-tools",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "parallel-done"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "faux08-auto-retry",
+      "command": "\"%PIG%\" --no-stdin --no-extensions --model test-faux/faux-1 --print \"Trigger: retryable provider error\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-faux08-auto-retry",
+        "PI_HOME": "%GUESTDIR%\\home-faux08-auto-retry",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\retry\\retry-pig-agent",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\retry\\retry-pig-agent",
+        "HOME": "%GUESTDIR%\\home-faux08-auto-retry",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "retry-ok"
+      ],
+      "expectNotContains": [
+        "please retry your request",
+        "test-faux: unhandled request",
+        "panic:"
+      ]
+    },
+    {
+      "name": "tools01-bash",
+      "command": "\"%PIG%\" --no-stdin --no-extensions --model test-faux/faux-1 --print \"Run: expr 20 + 22\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-tools01-bash",
+        "PI_HOME": "%GUESTDIR%\\home-tools01-bash",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools01-bash",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools01-bash",
+        "HOME": "%GUESTDIR%\\home-tools01-bash",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "cwd": "%GUESTDIR%\\tools",
+      "expectContains": [
+        "42"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "tools02-read",
+      "command": "\"%PIG%\" --no-stdin --no-extensions --model test-faux/faux-1 --print \"Run: read parity-read-target.txt\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-tools02-read",
+        "PI_HOME": "%GUESTDIR%\\home-tools02-read",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools02-read",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools02-read",
+        "HOME": "%GUESTDIR%\\home-tools02-read",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "cwd": "%GUESTDIR%\\tools",
+      "expectContains": [
+        "done"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "tools03-write",
+      "command": "\"%PIG%\" --no-stdin --no-extensions --model test-faux/faux-1 --print \"Run: write parity-write-output.txt\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-tools03-write",
+        "PI_HOME": "%GUESTDIR%\\home-tools03-write",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools03-write",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools03-write",
+        "HOME": "%GUESTDIR%\\home-tools03-write",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "cwd": "%GUESTDIR%\\tools",
+      "expectContains": [
+        "wrote"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "tools03-file",
+      "command": "\"%COMSPEC%\" /c type parity-write-output.txt",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-tools03-file",
+        "PI_HOME": "%GUESTDIR%\\home-tools03-file",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools03-file",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools03-file",
+        "HOME": "%GUESTDIR%\\home-tools03-file",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "cwd": "%GUESTDIR%\\tools",
+      "expectContains": [
+        "hello from faux",
+        "line two"
+      ]
+    },
+    {
+      "name": "tools04-grep",
+      "command": "\"%PIG%\" --no-stdin --no-extensions --model test-faux/faux-1 --print \"Run: grep hello\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-tools04-grep",
+        "PI_HOME": "%GUESTDIR%\\home-tools04-grep",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools04-grep",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools04-grep",
+        "HOME": "%GUESTDIR%\\home-tools04-grep",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "cwd": "%GUESTDIR%\\tools",
+      "expectContains": [
+        "found"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "tools06-ls",
+      "command": "\"%PIG%\" --no-stdin --no-extensions --model test-faux/faux-1 --print \"Run: ls here\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-tools06-ls",
+        "PI_HOME": "%GUESTDIR%\\home-tools06-ls",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools06-ls",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools06-ls",
+        "HOME": "%GUESTDIR%\\home-tools06-ls",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "cwd": "%GUESTDIR%\\tools",
+      "expectContains": [
+        "listed-ls"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "tools07-edit",
+      "command": "\"%PIG%\" --no-stdin --no-extensions --model test-faux/faux-1 --print \"Run: edit parity-edit-target.txt\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-tools07-edit",
+        "PI_HOME": "%GUESTDIR%\\home-tools07-edit",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools07-edit",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools07-edit",
+        "HOME": "%GUESTDIR%\\home-tools07-edit",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "cwd": "%GUESTDIR%\\tools",
+      "expectContains": [
+        "edited"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "tools07-file",
+      "command": "\"%COMSPEC%\" /c findstr REPLACED parity-edit-target.txt",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-tools07-file",
+        "PI_HOME": "%GUESTDIR%\\home-tools07-file",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools07-file",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools07-file",
+        "HOME": "%GUESTDIR%\\home-tools07-file",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "cwd": "%GUESTDIR%\\tools",
+      "expectContains": [
+        "REPLACED"
+      ]
+    },
+    {
+      "name": "tools08-truncation",
+      "command": "\"%PIG%\" --no-stdin --no-extensions --model test-faux/faux-1 --print \"Run: expr 20 + 22\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-tools08-truncation",
+        "PI_HOME": "%GUESTDIR%\\home-tools08-truncation",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools08-truncation",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools08-truncation",
+        "HOME": "%GUESTDIR%\\home-tools08-truncation",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "42"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "tools09-path-resolution",
+      "command": "\"%PIG%\" --no-stdin --no-extensions --model test-faux/faux-1 --print \"Run: read parity-read-target.txt\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-tools09-path-resolution",
+        "PI_HOME": "%GUESTDIR%\\home-tools09-path-resolution",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools09-path-resolution",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools09-path-resolution",
+        "HOME": "%GUESTDIR%\\home-tools09-path-resolution",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "cwd": "%GUESTDIR%\\tools",
+      "expectContains": [
+        "done"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "tools10-batched-mutation",
+      "command": "\"%PIG%\" --no-stdin --no-extensions --model test-faux/faux-1 --print \"Run: write then edit parity-batched-target.txt\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-tools10-batched-mutation",
+        "PI_HOME": "%GUESTDIR%\\home-tools10-batched-mutation",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools10-batched-mutation",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools10-batched-mutation",
+        "HOME": "%GUESTDIR%\\home-tools10-batched-mutation",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "cwd": "%GUESTDIR%\\tools",
+      "expectContains": [
+        "batched-done"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "tools10-file",
+      "command": "\"%COMSPEC%\" /c type parity-batched-target.txt",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-tools10-file",
+        "PI_HOME": "%GUESTDIR%\\home-tools10-file",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools10-file",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools10-file",
+        "HOME": "%GUESTDIR%\\home-tools10-file",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "cwd": "%GUESTDIR%\\tools",
+      "expectContains": [
+        "DONE"
+      ]
+    },
+    {
+      "name": "tools13-read-coercion",
+      "command": "\"%PIG%\" --no-stdin --no-extensions --model test-faux/faux-1 --print \"Run: noncanonical read\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-tools13-read-coercion",
+        "PI_HOME": "%GUESTDIR%\\home-tools13-read-coercion",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools13-read-coercion",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools13-read-coercion",
+        "HOME": "%GUESTDIR%\\home-tools13-read-coercion",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "cwd": "%GUESTDIR%\\tools",
+      "expectContains": [
+        "line two\nline three"
+      ],
+      "expectNotContains": [
+        "Validation failed",
+        "hello from parity",
+        "panic:"
+      ]
+    },
+    {
+      "name": "tools05-find-path",
+      "command": "\"%PIG%\" --no-stdin --no-extensions --model test-faux/faux-1 --print \"Run: find path glob\" --tools find",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-tools05-find-path",
+        "PI_HOME": "%GUESTDIR%\\home-tools05-find-path",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools05-find-path",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools05-find-path",
+        "HOME": "%GUESTDIR%\\home-tools05-find-path",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "cwd": "%GUESTDIR%\\tools\\find-regressions",
+      "expectContains": [
+        "src/foo/bar/example.spec.ts"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "tools15-find-scoped",
+      "command": "\"%PIG%\" --no-stdin --no-extensions --model test-faux/faux-1 --print \"Run: find scoped ignores\" --tools find",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-tools15-find-scoped",
+        "PI_HOME": "%GUESTDIR%\\home-tools15-find-scoped",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools15-find-scoped",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools15-find-scoped",
+        "HOME": "%GUESTDIR%\\home-tools15-find-scoped",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "cwd": "%GUESTDIR%\\tools\\find-regressions",
+      "expectContains": [
+        "a/deep/kept.txt\na/kept.txt\nb/ignored.txt\nb/kept.txt\nroot.txt"
+      ],
+      "expectNotContains": [
+        "a/ignored.txt",
+        "a/deep/ignored.txt",
+        "secret.txt",
+        "panic:"
+      ]
+    },
+    {
+      "name": "tools29-find-dot-slash",
+      "command": "\"%PIG%\" --no-stdin --no-extensions --model test-faux/faux-1 --print \"Run: find dot slash glob\" --tools find",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-tools29-find-dot-slash",
+        "PI_HOME": "%GUESTDIR%\\home-tools29-find-dot-slash",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools29-find-dot-slash",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools29-find-dot-slash",
+        "HOME": "%GUESTDIR%\\home-tools29-find-dot-slash",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "cwd": "%GUESTDIR%\\tools\\find-regressions",
+      "expectContains": [
+        "src/foo/bar/example.spec.ts"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "tools30-find-anchored",
+      "command": "\"%PIG%\" --no-stdin --no-extensions --model test-faux/faux-1 --print \"Run: find anchored glob\" --tools find",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-tools30-find-anchored",
+        "PI_HOME": "%GUESTDIR%\\home-tools30-find-anchored",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools30-find-anchored",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools30-find-anchored",
+        "HOME": "%GUESTDIR%\\home-tools30-find-anchored",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "cwd": "%GUESTDIR%\\tools\\find-regressions",
+      "expectContains": [
+        "src/foo/bar/example.spec.ts"
+      ],
+      "expectNotContains": [
+        "some/parent/child/test.spec.ts",
+        "panic:"
+      ]
+    },
+    {
+      "name": "tools31-bash-long-last-line",
+      "command": "\"%PIG%\" --no-stdin --no-extensions --model test-faux/faux-1 --print \"Run: bash long last line\" --tools bash",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-tools31-bash-long-last-line",
+        "PI_HOME": "%GUESTDIR%\\home-tools31-bash-long-last-line",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools31-bash-long-last-line",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools31-bash-long-last-line",
+        "HOME": "%GUESTDIR%\\home-tools31-bash-long-last-line",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "xxxxEND\n\n[Showing last 50.0KB of line 2 (line is "
+      ],
+      "expectNotContains": [
+        "Showing lines 3-2",
+        "(no output)",
+        "short",
+        "panic:"
+      ]
+    },
+    {
+      "name": "tools36-bash-long-blank-line",
+      "command": "\"%PIG%\" --no-stdin --no-extensions --model test-faux/faux-1 --print \"Run: bash long line blank line\" --tools bash",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-tools36-bash-long-blank-line",
+        "PI_HOME": "%GUESTDIR%\\home-tools36-bash-long-blank-line",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools36-bash-long-blank-line",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-tools36-bash-long-blank-line",
+        "HOME": "%GUESTDIR%\\home-tools36-bash-long-blank-line",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "yyyyEND\n\n\n[Showing last 50.0KB of line 2 (line is 0B). Full output: "
+      ],
+      "expectNotContains": [
+        "(no output)",
+        "short",
+        "panic:"
+      ]
+    },
+    {
+      "name": "print02-prepared-prompt",
+      "command": "\"%PIG%\" --no-stdin --model test-faux/faux-1 --no-session --no-context-files --no-skills --system-prompt \"Print admission probe.\" --print \"What is 20+22?\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-print02-prepared-prompt",
+        "PI_HOME": "%GUESTDIR%\\home-print02-prepared-prompt",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-print02-prepared-prompt",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-print02-prepared-prompt",
+        "HOME": "%GUESTDIR%\\home-print02-prepared-prompt",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "42"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "json01-streams-events",
+      "command": "\"%PIG%\" --mode json --no-stdin --model test-faux/faux-1 --system-prompt \"JSON event probe.\" --no-context-files --no-skills --session-dir \"%GUESTDIR%\\sessions-json01\" \"What is 20+22?\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-json01-streams-events",
+        "PI_HOME": "%GUESTDIR%\\home-json01-streams-events",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-json01-streams-events",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-json01-streams-events",
+        "HOME": "%GUESTDIR%\\home-json01-streams-events",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "\"type\":\"session\"",
+        "\"type\":\"agent_start\"",
+        "\"type\":\"turn_start\"",
+        "\"role\":\"user\"",
+        "\"role\":\"assistant\"",
+        "\"type\":\"text_start\"",
+        "\"type\":\"text_delta\"",
+        "\"delta\":\"42\"",
+        "\"type\":\"text_end\"",
+        "\"content\":\"42\"",
+        "\"type\":\"message_end\"",
+        "\"type\":\"turn_end\"",
+        "\"type\":\"agent_end\"",
+        "\"type\":\"agent_settled\""
+      ],
+      "expectNotContains": [
+        "\"partial\":",
+        "\"mode\":\"json\"",
+        "panic:"
+      ]
+    },
+    {
+      "name": "json05-bash-iserror",
+      "command": "\"%PIG%\" --mode json --no-stdin --model test-faux/faux-1 --system-prompt \"JSON event probe.\" --no-context-files --no-skills --session-dir \"%GUESTDIR%\\sessions-json05\" \"Run: bash failing exit\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-json05-bash-iserror",
+        "PI_HOME": "%GUESTDIR%\\home-json05-bash-iserror",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-json05-bash-iserror",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-json05-bash-iserror",
+        "HOME": "%GUESTDIR%\\home-json05-bash-iserror",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "\"type\":\"tool_execution_end\"",
+        "\"text\":\"failed-bash-done\"",
+        "\"isError\":true",
+        "\"exit_code\":3"
+      ],
+      "expectNotContains": [
+        "\"partial\":",
+        "panic:"
+      ]
+    },
+    {
+      "name": "json08-partial-result",
+      "command": "\"%PIG%\" --mode json --no-stdin --model test-faux/faux-1 --system-prompt \"JSON event probe.\" --no-context-files --no-skills --session-dir \"%GUESTDIR%\\sessions-json08\" \"Run: expr 20 + 22\" --no-extensions",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-json08-partial-result",
+        "PI_HOME": "%GUESTDIR%\\home-json08-partial-result",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-json08-partial-result",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-json08-partial-result",
+        "HOME": "%GUESTDIR%\\home-json08-partial-result",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "\"partialResult\":{\"content\":[]}",
+        "\"partialResult\":{\"content\":[{\"type\":\"text\",\"text\":\"42\\n\"}],\"details\":{}}"
+      ],
+      "expectNotContains": [
+        "\"partialResult\":{\"content\":\"",
+        "panic:"
+      ]
+    },
+    {
+      "name": "json-bash-success",
+      "command": "\"%PIG%\" --mode json --no-stdin --model test-faux/faux-1 --system-prompt \"JSON event probe.\" --no-context-files --no-skills --session-dir \"%GUESTDIR%\\sessions-jsonbash\" \"Run: expr 20 + 22\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-json-bash-success",
+        "PI_HOME": "%GUESTDIR%\\home-json-bash-success",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-json-bash-success",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-json-bash-success",
+        "HOME": "%GUESTDIR%\\home-json-bash-success",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "\"type\":\"tool_execution_end\"",
+        "\"toolName\":\"bash\"",
+        "\"text\":\"42\\n\"",
+        "\"isError\":false"
+      ],
+      "expectNotContains": [
+        "\"isError\":true",
+        "panic:"
+      ]
+    },
+    {
+      "name": "json34-connection-closed-retry",
+      "command": "\"%PIG%\" --mode json --no-stdin --model test-faux/faux-1 --system-prompt \"JSON event probe.\" --no-context-files --no-skills --session-dir \"%GUESTDIR%\\sessions-json34\" \"Trigger: connection closed provider error\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-json34-connection-closed-retry",
+        "PI_HOME": "%GUESTDIR%\\home-json34-connection-closed-retry",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\retry\\retry-pig-agent",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\retry\\retry-pig-agent",
+        "HOME": "%GUESTDIR%\\home-json34-connection-closed-retry",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "\"type\":\"auto_retry_start\",\"attempt\":1,\"maxAttempts\":1,\"delayMs\":1,\"errorMessage\":\"Connection closed.\"",
+        "\"delta\":\"retry-ok\"",
+        "\"type\":\"auto_retry_end\",\"success\":true,\"attempt\":1",
+        "\"type\":\"agent_settled\",\"aborted\":false"
+      ],
+      "expectNotContains": [
+        "\"test-faux: unhandled request\"",
+        "panic:"
+      ]
+    },
+    {
+      "name": "cliutils01-file-args",
+      "command": "\"%PIG%\" --mode json --no-stdin --model test-faux/faux-1 --system-prompt \"File bytes probe.\" --no-context-files --no-skills --session-dir \"%GUESTDIR%\\sessions-cli01\" @testdata/cli-file.txt prompt-after-file",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-cliutils01-file-args",
+        "PI_HOME": "%GUESTDIR%\\home-cliutils01-file-args",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cliutils01-file-args",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cliutils01-file-args",
+        "HOME": "%GUESTDIR%\\home-cliutils01-file-args",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "cwd": "%GUESTDIR%\\cli",
+      "expectContains": [
+        "\\n\\n</file>\\nprompt-after-file",
+        "\"text\":\"cli-file-ok\""
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "cliutils08-image-mime",
+      "command": "\"%PIG%\" --no-stdin --model test-faux/faux-1 --print \"describe sample image\" @testdata/sample.png",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-cliutils08-image-mime",
+        "PI_HOME": "%GUESTDIR%\\home-cliutils08-image-mime",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cliutils08-image-mime",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cliutils08-image-mime",
+        "HOME": "%GUESTDIR%\\home-cliutils08-image-mime",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "cwd": "%GUESTDIR%\\cli",
+      "expectContains": [
+        "cli-image-mime-ok"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "clipboard04-image-resize",
+      "command": "\"%PIG%\" --no-stdin --model test-faux/faux-1 --print \"describe resized image\" @large.png",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-clipboard04-image-resize",
+        "PI_HOME": "%GUESTDIR%\\home-clipboard04-image-resize",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-clipboard04-image-resize",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-clipboard04-image-resize",
+        "HOME": "%GUESTDIR%\\home-clipboard04-image-resize",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "cwd": "%GUESTDIR%\\clipboard\\testdata",
+      "expectContains": [
+        "cli-image-resize-ok"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "clipboard06-bmp",
+      "command": "\"%PIG%\" --no-stdin --model test-faux/faux-1 --print \"describe sample image\" @sample.bmp",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-clipboard06-bmp",
+        "PI_HOME": "%GUESTDIR%\\home-clipboard06-bmp",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-clipboard06-bmp",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-clipboard06-bmp",
+        "HOME": "%GUESTDIR%\\home-clipboard06-bmp",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "cwd": "%GUESTDIR%\\clipboard\\testdata",
+      "expectContains": [
+        "cli-image-mime-ok"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "slash10-prompt-template",
+      "command": "\"%PIG%\" --no-stdin --no-session --model test-faux/faux-1 --prompt-template testdata/yaml-prompts -p /valid",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-slash10-prompt-template",
+        "PI_HOME": "%GUESTDIR%\\home-slash10-prompt-template",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-slash10-prompt-template",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-slash10-prompt-template",
+        "HOME": "%GUESTDIR%\\home-slash10-prompt-template",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "cwd": "%GUESTDIR%\\slash",
+      "expectContains": [
+        "prompt-template-ok"
+      ],
+      "expectNotContains": [
+        "Warning:",
+        "invalid.md",
+        "Nested mappings",
+        "panic:"
+      ]
+    },
+    {
+      "name": "print13-model-fallback",
+      "command": "\"%PIG%\" --no-stdin -p \"reply with exactly: fallback-ok\" --session \"%GUESTDIR%\\fallback-print\\model-fallback\\cwd\\sessions\\a.jsonl\" --system-prompt \"Print probe.\" --no-context-files --no-skills --no-tools --no-extensions --offline",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-print13-model-fallback",
+        "PI_HOME": "%GUESTDIR%\\home-print13-model-fallback",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\fallback-print\\model-fallback\\pig-agent",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\fallback-print\\model-fallback\\pig-agent",
+        "HOME": "%GUESTDIR%\\home-print13-model-fallback",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "cwd": "%GUESTDIR%\\fallback-print\\model-fallback\\cwd",
+      "expectContains": [
+        "fallback-ok",
+        "Could not restore model"
+      ],
+      "expectNotContains": [
+        "panic:",
+        "goroutine "
+      ]
+    },
+    {
+      "name": "json17-model-fallback",
+      "command": "\"%PIG%\" --mode json --no-stdin -p \"reply with exactly: fallback-ok\" --session \"%GUESTDIR%\\fallback-json\\model-fallback\\cwd\\sessions\\a.jsonl\" --system-prompt \"Print probe.\" --no-context-files --no-skills --no-tools --no-extensions --offline",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-json17-model-fallback",
+        "PI_HOME": "%GUESTDIR%\\home-json17-model-fallback",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\fallback-json\\model-fallback\\pig-agent",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\fallback-json\\model-fallback\\pig-agent",
+        "HOME": "%GUESTDIR%\\home-json17-model-fallback",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "cwd": "%GUESTDIR%\\fallback-json\\model-fallback\\cwd",
+      "expectContains": [
+        "fallback-ok",
+        "Could not restore model"
+      ],
+      "expectNotContains": [
+        "panic:",
+        "goroutine "
+      ]
+    },
+    {
+      "name": "tools03-space-cwd",
+      "command": "\"%PIG%\" --no-stdin --no-extensions --model test-faux/faux-1 --print \"Run: write parity-write-output.txt\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home with space",
+        "PI_HOME": "%GUESTDIR%\\home with space",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent with space",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent with space",
+        "HOME": "%GUESTDIR%\\home with space",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "cwd": "%GUESTDIR%\\tools with space",
+      "expectContains": [
+        "wrote"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "tools03-space-file",
+      "command": "\"%COMSPEC%\" /c type parity-write-output.txt",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home with space",
+        "PI_HOME": "%GUESTDIR%\\home with space",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent with space",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent with space",
+        "HOME": "%GUESTDIR%\\home with space",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "cwd": "%GUESTDIR%\\tools with space",
+      "expectContains": [
+        "hello from faux",
+        "line two"
+      ]
+    },
+    {
+      "name": "session-first",
+      "command": "\"%PIG%\" --session-id s1 --session-dir \"%GUESTDIR%\\sessions\" --no-stdin --model test-faux/faux-1 -p \"What is 20+22?\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-session-first",
+        "PI_HOME": "%GUESTDIR%\\home-session-first",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-session-first",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-session-first",
+        "HOME": "%GUESTDIR%\\home-session-first",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "42"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "session-second",
+      "command": "\"%PIG%\" --session-id s1 --session-dir \"%GUESTDIR%\\sessions\" --no-stdin --model test-faux/faux-1 -p \"What is 20+22?\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-session-second",
+        "PI_HOME": "%GUESTDIR%\\home-session-second",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-session-second",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-session-second",
+        "HOME": "%GUESTDIR%\\home-session-second",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "42"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "session-file",
+      "command": "\"%COMSPEC%\" /c dir /b \"%GUESTDIR%\\sessions\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-session-file",
+        "PI_HOME": "%GUESTDIR%\\home-session-file",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-session-file",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-session-file",
+        "HOME": "%GUESTDIR%\\home-session-file",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "_s1.jsonl"
+      ]
+    },
+    {
+      "name": "session-export",
+      "command": "for %%f in (\"%GUESTDIR%\\sessions\\*.jsonl\") do \"%PIG%\" --export \"%%~ff\" \"%GUESTDIR%\\export.html\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-session-export",
+        "PI_HOME": "%GUESTDIR%\\home-session-export",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-session-export",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-session-export",
+        "HOME": "%GUESTDIR%\\home-session-export",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "session-export-file",
+      "command": "\"%COMSPEC%\" /c findstr /c:\"DOCTYPE html\" \"%GUESTDIR%\\export.html\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-session-export-file",
+        "PI_HOME": "%GUESTDIR%\\home-session-export-file",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-session-export-file",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-session-export-file",
+        "HOME": "%GUESTDIR%\\home-session-export-file",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "DOCTYPE html"
+      ]
+    },
+    {
+      "name": "cli-list-models",
+      "command": "\"%PIG%\" --list-models",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-cli-list-models",
+        "PI_HOME": "%GUESTDIR%\\home-cli-list-models",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cli-list-models",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cli-list-models",
+        "HOME": "%GUESTDIR%\\home-cli-list-models",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "test-faux",
+        "faux-1"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "cli-status",
+      "command": "\"%PIG%\" status --json",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-cli-status",
+        "PI_HOME": "%GUESTDIR%\\home-cli-status",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cli-status",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cli-status",
+        "HOME": "%GUESTDIR%\\home-cli-status",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "\"healthy\":true"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "cli-version",
+      "command": "\"%PIG%\" version",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-cli-version",
+        "PI_HOME": "%GUESTDIR%\\home-cli-version",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cli-version",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cli-version",
+        "HOME": "%GUESTDIR%\\home-cli-version",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "go1.20.14",
+        "windows/amd64"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "cli-diagnose",
+      "command": "\"%PIG%\" diagnose",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-cli-diagnose",
+        "PI_HOME": "%GUESTDIR%\\home-cli-diagnose",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cli-diagnose",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cli-diagnose",
+        "HOME": "%GUESTDIR%\\home-cli-diagnose",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "pig diagnostics"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "cli-mcp-list",
+      "command": "\"%PIG%\" mcp list",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-cli-mcp-list",
+        "PI_HOME": "%GUESTDIR%\\home-cli-mcp-list",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cli-mcp-list",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cli-mcp-list",
+        "HOME": "%GUESTDIR%\\home-cli-mcp-list",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "No MCP servers"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "cli-piglet-list",
+      "command": "\"%PIG%\" piglet list",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-cli-piglet-list",
+        "PI_HOME": "%GUESTDIR%\\home-cli-piglet-list",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cli-piglet-list",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cli-piglet-list",
+        "HOME": "%GUESTDIR%\\home-cli-piglet-list",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "No piglets"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "cli-package-list",
+      "command": "\"%PIG%\" package list",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-cli-package-list",
+        "PI_HOME": "%GUESTDIR%\\home-cli-package-list",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cli-package-list",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cli-package-list",
+        "HOME": "%GUESTDIR%\\home-cli-package-list",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "No packages"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "cli-help",
+      "command": "\"%PIG%\" --help",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-cli-help",
+        "PI_HOME": "%GUESTDIR%\\home-cli-help",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cli-help",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cli-help",
+        "HOME": "%GUESTDIR%\\home-cli-help",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "--print"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "cli-version-flag",
+      "command": "\"%PIG%\" --version",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-cli-version-flag",
+        "PI_HOME": "%GUESTDIR%\\home-cli-version-flag",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cli-version-flag",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cli-version-flag",
+        "HOME": "%GUESTDIR%\\home-cli-version-flag",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "1.7.0"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "cli-bad-flag",
+      "command": "\"%PIG%\" --definitely-not-a-flag -p --no-stdin hi",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-cli-bad-flag",
+        "PI_HOME": "%GUESTDIR%\\home-cli-bad-flag",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cli-bad-flag",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cli-bad-flag",
+        "HOME": "%GUESTDIR%\\home-cli-bad-flag",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 1,
+      "expectContains": [
+        "Unknown option"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "cli-missing-model",
+      "command": "\"%PIG%\" --model no-such-provider/no-such-model -p --no-stdin hi",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-cli-missing-model",
+        "PI_HOME": "%GUESTDIR%\\home-cli-missing-model",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cli-missing-model",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cli-missing-model",
+        "HOME": "%GUESTDIR%\\home-cli-missing-model",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 1,
+      "expectContains": [
+        "not found"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "cli-no-auth",
+      "command": "\"%PIG%\" --model openai/gpt-4o -p --no-stdin --offline hi",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-cli-no-auth",
+        "PI_HOME": "%GUESTDIR%\\home-cli-no-auth",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cli-no-auth",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-cli-no-auth",
+        "HOME": "%GUESTDIR%\\home-cli-no-auth",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": null,
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "rpc01-malformed-input",
+      "command": "\"%PIG%\" --mode rpc --offline --no-extensions --session-dir \"%GUESTDIR%\\sessions-rpc01\" < \"%GUESTDIR%\\rpc\\rpc01.jsonl\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-rpc01-malformed-input",
+        "PI_HOME": "%GUESTDIR%\\home-rpc01-malformed-input",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-rpc01-malformed-input",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-rpc01-malformed-input",
+        "HOME": "%GUESTDIR%\\home-rpc01-malformed-input",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "\"command\":\"parse\"",
+        "\"command\":\"hello\""
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    },
+    {
+      "name": "rpc03-state-setters",
+      "command": "\"%PIG%\" --mode rpc --offline --no-extensions --model test-faux/faux-1 --session-dir \"%GUESTDIR%\\sessions-rpc03\" < \"%GUESTDIR%\\rpc\\rpc03.jsonl\"",
+      "env": {
+        "PIG_TEST_FAUX": "1",
+        "PIG_QUIET_STARTUP": "1",
+        "PIG_OFFLINE": "1",
+        "PIG_HOME": "%GUESTDIR%\\home-rpc03-state-setters",
+        "PI_HOME": "%GUESTDIR%\\home-rpc03-state-setters",
+        "PIG_CODING_AGENT_DIR": "%GUESTDIR%\\agent-rpc03-state-setters",
+        "PI_CODING_AGENT_DIR": "%GUESTDIR%\\agent-rpc03-state-setters",
+        "HOME": "%GUESTDIR%\\home-rpc03-state-setters",
+        "PATH": "%GUESTDIR%\\bin;%PATH%"
+      },
+      "expectExit": 0,
+      "expectContains": [
+        "\"command\":\"set_session_name\"",
+        "\"command\":\"set_auto_retry\"",
+        "\"success\":true"
+      ],
+      "expectNotContains": [
+        "panic:"
+      ]
+    }
+  ]
+}

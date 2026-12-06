@@ -344,38 +344,6 @@ func buildLeafProviderForEntry(providerID, modelID string, apiKind ai.API, entry
 		return svcs.testFauxProvider()
 	}
 
-	// Pi uses a built-in provider own stream only for an api that provider catalog lists (compat.ts:236-239 getBuiltinProviderForModel); any other api, no api at all included, goes to the
-	// API registry, which refuses a name nothing is registered for (compat.ts:244-247). A provider with a stream of its own (the Copilot provider sends every api name it is given as chat completions) is built only for such an api.
-	if !resolvedAuth && ai.ProviderHasOwnStreamFor(providerID, apiKind) {
-		// Re-open auth from disk so this provider has its own handle
-		// (the Services-owned handle is shared and may be in-use).
-		auth, err := ai.NewAuthStorage(filepath.Join(svcs.AgentDir(), "auth.json"))
-		if err != nil {
-			return nil, fmt.Errorf("coding: BuildModel: github-copilot auth: %w", err)
-		}
-		return ai.NewCopilotProvider(ai.CopilotProviderConfig{
-			Auth:      auth,
-			Model:     modelID,
-			API:       apiKind,
-			Reasoning: entry.Reasoning,
-			// EnvToken carries the env-resolved API key (entry.APIKey is set
-			// from COPILOT_GITHUB_TOKEN for github-copilot)
-			// so the provider can fall back to it when auth.json has no OAuth
-			// credential, matching upstream auth-storage.getApiKey.
-			EnvToken: entry.APIKey,
-			// A resolved key sends the request model's base URL, which the
-			// ModelRuntime sets from the credential's derived auth base URL.
-			BaseURL:       baseURL,
-			ModelMetadata: modelFromEntry(entry, nil),
-			RuntimeToken: func() (string, bool) {
-				if explicitKey != "" {
-					return explicitKey, true
-				}
-				return svcs.Registry().RuntimeAPIKey(providerID)
-			},
-		})
-	}
-
 	// A runtime or stored credential owns the provider ahead of the static
 	// registry or env key resolved above. Providers that accept a per-request
 	// key callback resolve it there so an OAuth refresh follows the request
