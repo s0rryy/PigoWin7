@@ -1,0 +1,6 @@
+/pig-win7-amd64.exe
+/pig-win7-test.exe
+/test/win7/runs/
+/.pig/
+*.exe
+!testdata/**/*.exe

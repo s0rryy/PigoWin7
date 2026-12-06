@@ -1,0 +1,65 @@
+{
+    "startedAt":  "2026-12-06T16:23:58.3444453+08:00",
+    "finishedAt":  "2026-12-06T16:24:39.1426280+08:00",
+    "exe":  "C:\\Users\\s0rry\\Codes\\PiGo-Win7\\pig-win7-amd64.exe",
+    "exeSha256":  "58C61F2FA8E2BE743410779A42F188E8D6D70235260376953C2FB5DAFE5CD305",
+    "scenario":  "C:\\Users\\s0rry\\Codes\\PiGo\\.vm-win7\\win7-tui-tests.json",
+    "cols":  80,
+    "rows":  25,
+    "passed":  4,
+    "failed":  0,
+    "skipped":  1,
+    "steps":  [
+                  {
+                      "name":  "welcome",
+                      "status":  "PASS",
+                      "ok":  true,
+                      "message":  "",
+                      "keys":  "",
+                      "log":  "C:\\Users\\s0rry\\Codes\\PiGo\\.vm-win7\\runs\\20261206-162358-tui\\welcome.log",
+                      "screen":  "C:\\Users\\s0rry\\Codes\\PiGo\\.vm-win7\\runs\\20261206-162358-tui\\welcome.80x25.screen.txt",
+                      "seconds":  3
+                  },
+                  {
+                      "name":  "arrow-navigation",
+                      "status":  "SKIP (known Win7 limitation)",
+                      "ok":  false,
+                      "message":  "missing: 鈫?Classic PiG",
+                      "keys":  "{DOWN}",
+                      "log":  "C:\\Users\\s0rry\\Codes\\PiGo\\.vm-win7\\runs\\20261206-162358-tui\\arrow-navigation.log",
+                      "screen":  "C:\\Users\\s0rry\\Codes\\PiGo\\.vm-win7\\runs\\20261206-162358-tui\\arrow-navigation.80x25.screen.txt",
+                      "seconds":  8.17
+                  },
+                  {
+                      "name":  "enter-onboarding",
+                      "status":  "PASS",
+                      "ok":  true,
+                      "message":  "",
+                      "keys":  "{ENTER}",
+                      "log":  "C:\\Users\\s0rry\\Codes\\PiGo\\.vm-win7\\runs\\20261206-162358-tui\\enter-onboarding.log",
+                      "screen":  "C:\\Users\\s0rry\\Codes\\PiGo\\.vm-win7\\runs\\20261206-162358-tui\\enter-onboarding.80x25.screen.txt",
+                      "seconds":  5.89
+                  },
+                  {
+                      "name":  "main-screen",
+                      "status":  "PASS",
+                      "ok":  true,
+                      "message":  "",
+                      "keys":  "{ENTER}",
+                      "log":  "C:\\Users\\s0rry\\Codes\\PiGo\\.vm-win7\\runs\\20261206-162358-tui\\main-screen.log",
+                      "screen":  "C:\\Users\\s0rry\\Codes\\PiGo\\.vm-win7\\runs\\20261206-162358-tui\\main-screen.80x25.screen.txt",
+                      "seconds":  6.25
+                  },
+                  {
+                      "name":  "quit",
+                      "status":  "PASS",
+                      "ok":  true,
+                      "message":  "",
+                      "keys":  "/quit{ENTER}",
+                      "log":  "C:\\Users\\s0rry\\Codes\\PiGo\\.vm-win7\\runs\\20261206-162358-tui\\quit.log",
+                      "screen":  "C:\\Users\\s0rry\\Codes\\PiGo\\.vm-win7\\runs\\20261206-162358-tui\\quit.80x25.screen.txt",
+                      "seconds":  4.72
+                  }
+              ],
+    "runDir":  "C:\\Users\\s0rry\\Codes\\PiGo\\.vm-win7\\runs\\20261206-162358-tui"
+}

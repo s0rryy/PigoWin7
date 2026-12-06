@@ -1,0 +1,213 @@
+package ai
+
+// Ports packages/ai/src/api/pi-messages.ts (readPiMessagesEvents, parsePiMessagesEvent, and the `for await` in stream() that consumes them).
+//
+// Pi runs the provider, its event queue, and the consumer on one JavaScript thread, so the assistant message a consumer observes at
+// a delivery depends on how many microtasks the provider spends between two pushes. The generator, its yields and the consumer's
+// for-await are built from the shared JavaScript primitives (JsAsyncGenerator, jsAwait), so their reactions are the ones ECMA-262
+// defines; each await is cited at its source line. Nothing else in the loop depends on timing.
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/MichaelKinsy/PiG/internal/stdlib/slices"
+	"io"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/MichaelKinsy/PiG/internal/jsonparse"
+	"github.com/MichaelKinsy/PiG/internal/jsonwire"
+)
+
+// piMessagesEventLoop is `for await (const piEvent of readPiMessagesEvents(response.body))` (pi-messages.ts:432-441) on the executor
+// turn that runs the provider's async function.
+//
+// readPiMessagesEvents is a native async generator, so its yield, return and rejection reactions come from JsAsyncGenerator
+// (ECMA-262 27.6.3) and the loop's awaits from jsAwait; nothing here counts microtasks. The body's reads are the one await the
+// generator makes on a settled or pending Web Stream read, and ReadChunk models it.
+type piMessagesEventLoop struct {
+	// reader is `reader.read()` on the response body's ReadableStreamDefaultReader (pi-messages.ts:286), including the await of its
+	// promise. A chunk is one value the stream delivers; io.EOF with no data is `{ done: true }`.
+	reader interface{ ReadChunk() ([]byte, error) }
+	turn   *continuationTurn
+}
+
+// errPiMessagesEventsEnded is the generator finishing without the consumer returning (pi-messages.ts:443, its message is added by the caller).
+var errPiMessagesEventsEnded = errors.New("stream ended without a terminal event")
+
+// events is `readPiMessagesEvents(stream)` (pi-messages.ts:279-312), created suspended at its start.
+func (loop *piMessagesEventLoop) events() *JsAsyncGenerator[json.RawMessage] {
+	return newJSAsyncGenerator(loop.turn.executor, func(body *jsGeneratorBody[json.RawMessage]) (json.RawMessage, error) {
+		var decoder piMessagesTextDecoder // pi-messages.ts:280 new TextDecoder()
+		var frames codexSSEFrames         // shared linear SseDecoder framing (Pi da7e26cc8)
+		// pi-messages.ts:283 stream.getReader(); the finally at :309 only releases the lock, which needs no action.
+		for { // pi-messages.ts:285 while (true)
+			chunk, err := loop.reader.ReadChunk() // pi-messages.ts:286 await reader.read(); ReadChunk models its microtasks.
+			done := errors.Is(err, io.EOF)
+			if err != nil && !done {
+				return nil, err // The rejection throws out of the generator, which rejects the pending next().
+			}
+			var text string
+			if done {
+				text = decoder.flush() // pi-messages.ts:287 decoder.decode()
+			} else {
+				text = decoder.decode(chunk) // pi-messages.ts:287 decoder.decode(value, { stream: true })
+			}
+			frames.feedText([]byte(text), done)
+			for {
+				data, ok := frames.next()
+				if !ok {
+					break
+				}
+				if err := emitPiMessagesEventData(body, data); err != nil {
+					return nil, err
+				}
+			}
+			if done { // pi-messages.ts:300
+				break
+			}
+		}
+		return nil, nil
+	})
+}
+
+func emitPiMessagesEventData(body *jsGeneratorBody[json.RawMessage], data string) error {
+	event, ok, err := parsePiMessagesData(data)
+	if err != nil || !ok {
+		return err
+	}
+	return body.yield(jsValue(event)) // pi-messages.ts:294 `yield event`
+}
+
+// run drives the generator and hands each event to consume, which reports whether it was terminal. It is the `for await` at
+// pi-messages.ts:432-441: each iteration awaits next(); a terminal event or a consumer error leaves the loop, and
+// AsyncIteratorClose (ECMA-262 7.4.13) calls return() and awaits it before the original completion continues.
+// It returns nil after a terminal event, errPiMessagesEventsEnded when the generator finishes first, and the rejection or consumer error otherwise.
+func (loop *piMessagesEventLoop) run(consume func(raw json.RawMessage) (terminal bool, err error)) error {
+	generator := loop.events()
+	defer generator.dispose()
+	for {
+		next, err := jsAwait(loop.turn, jsPromiseOperand(generator.next()))
+		if err != nil {
+			return err
+		}
+		if next.done {
+			return errPiMessagesEventsEnded
+		}
+		terminal, err := consume(next.value)
+		if err == nil && !terminal {
+			continue
+		}
+		_, closeErr := jsAwait(loop.turn, jsPromiseOperand(generator.returnWith(jsValue(json.RawMessage(nil)))))
+		if err == nil {
+			err = closeErr
+		}
+		return err
+	}
+}
+
+func parsePiMessagesData(rawData string) (json.RawMessage, bool, error) {
+	data := trimJSWhitespace(rawData)
+	if data == "" || data == "[DONE]" {
+		return nil, false, nil
+	}
+	if !jsonwire.Valid(data) {
+		if err := jsonparse.Validate([]byte(data)); err != nil {
+			return nil, false, err
+		}
+		return nil, false, fmt.Errorf("invalid pi-messages event JSON: %s", data)
+	}
+	if strings.HasPrefix(data, "n") {
+		return nil, false, nil // null
+	}
+	truthy, err := jsonTruthy([]byte(data))
+	if err != nil {
+		return nil, false, err
+	}
+	return json.RawMessage(data), truthy, nil
+}
+
+// jsonTruthy is whether JSON.parse(text) is truthy in JavaScript: false for null, false, 0, -0 and "", true for every other value. text is valid JSON with no leading blank. It reads only the top-level value, so an object or array is not built.
+func jsonTruthy(text []byte) (bool, error) {
+	// data is trimmed of JavaScript whitespace, and valid JSON starts with a value.
+	switch text[0] {
+	case 'n':
+		return false, nil
+	case 't':
+		return true, nil
+	case 'f':
+		return false, nil
+	case '"':
+		var value string
+		if err := json.Unmarshal(text, &value); err != nil {
+			return false, err
+		}
+		return value != "", nil
+	case '{', '[':
+		return true, nil
+	}
+	var value float64
+	if err := json.Unmarshal(text, &value); err != nil {
+		return false, err
+	}
+	return value != 0, nil
+}
+
+// piMessagesTextDecoder is `new TextDecoder()` used with decode(chunk, { stream: true }) and a final decode(): a multi-byte
+// sequence split across chunks is held back, each maximal malformed subsequence becomes one U+FFFD, and one leading BOM is dropped.
+type piMessagesTextDecoder struct {
+	pending []byte
+	started bool
+}
+
+func (decoder *piMessagesTextDecoder) decode(chunk []byte) string {
+	data := slices.Concat(decoder.pending, chunk)
+	decoder.pending = nil
+	if hold := incompleteUTF8Suffix(data); hold > 0 {
+		decoder.pending = append([]byte(nil), data[len(data)-hold:]...)
+		data = data[:len(data)-hold]
+	}
+	return decoder.finish(data)
+}
+
+func (decoder *piMessagesTextDecoder) flush() string {
+	data := decoder.pending
+	decoder.pending = nil
+	return decoder.finish(data)
+}
+
+func (decoder *piMessagesTextDecoder) finish(data []byte) string {
+	var text strings.Builder
+	for len(data) > 0 {
+		r, size := utf8.DecodeRune(data)
+		if r == utf8.RuneError && size == 1 {
+			size = openAIInvalidUTF8Prefix(data)
+		}
+		if !decoder.started {
+			decoder.started = true
+			if r == '\uFEFF' {
+				data = data[size:]
+				continue
+			}
+		}
+		text.WriteRune(r)
+		data = data[size:]
+	}
+	return text.String()
+}
+
+// incompleteUTF8Suffix returns the length of a trailing byte run that is a proper prefix of a well-formed sequence.
+func incompleteUTF8Suffix(data []byte) int {
+	for hold := 1; hold < utf8.UTFMax && hold <= len(data); hold++ {
+		lead := data[len(data)-hold]
+		if !utf8.RuneStart(lead) {
+			continue
+		}
+		if !utf8.FullRune(data[len(data)-hold:]) && openAIInvalidUTF8Prefix(data[len(data)-hold:]) == hold {
+			return hold
+		}
+		return 0
+	}
+	return 0
+}

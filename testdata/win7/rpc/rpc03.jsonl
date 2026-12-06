@@ -1,0 +1,7 @@
+{"id":"1","type":"set_session_name","name":"test-rpc"}
+{"id":"2","type":"set_thinking_level","level":"low"}
+{"id":"3","type":"set_auto_compaction","enabled":false}
+{"id":"4","type":"set_steering_mode","mode":"all"}
+{"id":"5","type":"set_follow_up_mode","mode":"one-at-a-time"}
+{"id":"6","type":"set_auto_retry","enabled":true}
+{"id":"7","type":"set_thinking_level","level":"bogus"}
